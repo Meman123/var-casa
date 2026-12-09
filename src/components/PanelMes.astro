@@ -1,0 +1,40 @@
+---
+import BalanceCard from './BalanceCard.astro';
+import ResumenMes from './ResumenMes.astro';
+import SelectorMes from './SelectorMes.astro';
+import MovimientoFila from './MovimientoFila.astro';
+import Icono from './Icono.astro';
+import ErrorBanner from './ErrorBanner.astro';
+import { conServicios } from '../lib/db';
+import { errorPublico } from '../lib/errors';
+import { filtros } from '../lib/validation';
+const { mes } = Astro.props as { mes: string };
+let datos, error;
+try {
+	datos = await conServicios(async api => ({ saldo: await api.saldo(), resumen: await api.resumen(mes), movimientos: await api.movimientos(filtros(new URLSearchParams({ mes, limite: '5' }))) }));
+} catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
+const volver = `/?mes=${mes}`;
+---
+<div class="contenedor">
+	<div class="pagina-cabecera"><div><p class="sobre-titulo">Meman & Paula</p><h1>Las cuentas claras.</h1><p class="bajada">Lo de la casa, en un solo lugar.</p></div><SelectorMes mes={mes} accion="/" /></div>
+	{error && <ErrorBanner mensaje={error} />}
+	{datos && <>
+		<div class="inicio-resumen"><BalanceCard balance={datos.saldo} /><div class="resumen"><ResumenMes resumen={datos.resumen} /><a href={`/estadisticas?mes=${mes}`} class="enlace-suave">Ver el detalle del mes<Icono nombre="flecha" tamano={16} /></a></div></div>
+		<section class="recientes" aria-labelledby="titulo-recientes">
+			<div class="seccion-cabecera"><div><p class="sobre-titulo">Al día</p><h2 id="titulo-recientes">Movimientos recientes</h2></div><a class="enlace-suave" href={`/movimientos?mes=${mes}`}>Ver todos<Icono nombre="flecha" tamano={16} /></a></div>
+			{datos.movimientos.length ? <div>{datos.movimientos.map(m => <MovimientoFila movimiento={m} volver={volver} />)}</div> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="vacio" tamano={27} /></span><h3>Un mes por empezar</h3><p>Registra el primer gasto y mantengan sus cuentas al día, sin complicaciones.</p><a class="boton boton-secundario" href={`/gastos/nuevo?volver=${encodeURIComponent(volver)}`}><Icono nombre="mas" tamano={17} />Agregar un gasto</a></div>}
+		</section>
+	</>}
+</div>
+<style>
+	.inicio-resumen { display: grid; gap: 28px; }
+	.resumen { padding: 4px 4px 0; }
+	.resumen > a { margin-top: 16px; }
+	.recientes { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--color-border); }
+	.seccion-cabecera .sobre-titulo { margin-bottom: 6px; }
+	@media (min-width: 800px) {
+		.inicio-resumen { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 56px; align-items: center; }
+		.resumen { padding-right: 12px; }
+		.recientes { margin-top: 48px; }
+	}
+</style>

@@ -1,0 +1,69 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SelectorMes from '../../components/SelectorMes.astro';
+import ResumenMes from '../../components/ResumenMes.astro';
+import DistribucionCategorias from '../../components/DistribucionCategorias.astro';
+import Icono from '../../components/Icono.astro';
+import ErrorBanner from '../../components/ErrorBanner.astro';
+import { conServicios } from '../../lib/db';
+import { errorPublico } from '../../lib/errors';
+import { mesValido } from '../../lib/validation';
+import { mesReferenciaActual, formatearMonto, formatearMesReferencia } from '../../lib/format';
+import { moverMes } from '../../lib/ui';
+let mes = mesReferenciaActual(), datos, error;
+try {
+	mes = mesValido(Astro.url.searchParams.get('mes') ?? mes);
+	datos = await conServicios(async api => ({ resumen: await api.resumen(mes), distribucion: await api.distribucion(mes), evolucion: await api.evolucion() }));
+} catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
+const valores = new Map(datos?.evolucion.map(p => [p.mes,p.total_gastado]));
+// Ceros derivados de meses sin gastos; no se modifica la consulta financiera.
+const serie = Array.from({length:6},(_,i) => { const periodo = moverMes(mes,i-5); return { mes: periodo, total_gastado: valores.get(periodo) ?? '0.00' }; });
+const hayEvolucion = serie.some(p => Number(p.total_gastado)>0);
+---
+<BaseLayout titulo="Estadísticas"><div class="contenedor">
+	<div class="pagina-cabecera"><div><p class="sobre-titulo">Una mirada al mes</p><h1>Estadísticas</h1><p class="bajada">Entiendan sus gastos, sin enredarse con los números.</p></div><SelectorMes mes={mes} accion="/estadisticas" /></div>
+	{error && <ErrorBanner mensaje={error} />}
+	{datos && <>
+		<div class="resumen-estadisticas"><ResumenMes resumen={datos.resumen} detalle /><aside class="aclaracion"><span class="mini-icono"><Icono nombre="movimientos" tamano={23} /></span><h2>Cada cosa en su lugar</h2><p>Desembolsar es poner el dinero. Asumir es la parte que le corresponde a cada uno.</p><p>Estos valores son del mes seleccionado. El saldo entre ustedes se acumula con todos los meses.</p><a href="/" class="enlace-suave">Consultar el saldo<Icono nombre="flecha" tamano={16} /></a></aside></div>
+		<div class="analisis"><DistribucionCategorias distribucion={datos.distribucion} /><section class="evolucion"><div class="seccion-cabecera"><h2>Mes a mes</h2><span class="ayuda">Últimos 6 meses</span></div><p class="ayuda periodo">Hasta {formatearMesReferencia(mes)} · gastos del hogar</p>
+			{hayEvolucion ? <><div class="grafico"><canvas id="grafico-evolucion" data-series={JSON.stringify(serie)} role="img" aria-label={`Gastos de los seis meses hasta ${formatearMesReferencia(mes)}`}></canvas></div><details class="datos-grafico"><summary>Ver valores por mes</summary><ul>{serie.map(p => <li><span>{formatearMesReferencia(p.mes)}</span><strong class="numero">{formatearMonto(p.total_gastado)}</strong></li>)}</ul></details></> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="estadisticas" /></span><h3>La historia está por empezar</h3><p>No hay gastos en estos seis meses. Prueba con otro período.</p></div>}
+		</section></div>
+	</>}
+</div></BaseLayout>
+<script>
+	import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js';
+	import { alCargar } from '../../lib/client';
+	import { formatearMonto } from '../../lib/format';
+	import type { Periodo } from '../../lib/types';
+	Chart.register(BarController,BarElement,CategoryScale,LinearScale,Tooltip);
+	alCargar<HTMLCanvasElement>('#grafico-evolucion', canvas => {
+		const serie: Periodo[] = JSON.parse(canvas.dataset.series ?? '[]');
+		const estilos = getComputedStyle(document.documentElement);
+		const chart = new Chart(canvas,{type:'bar',data:{labels:serie.map(p => new Intl.DateTimeFormat('es-CO',{month:'short',timeZone:'UTC'}).format(new Date(`${p.mes}-15T12:00:00Z`))),datasets:[{data:serie.map(p => Number(p.total_gastado)),backgroundColor:estilos.getPropertyValue('--color-accent').trim(),borderRadius:6,maxBarThickness:36}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{displayColors:false,callbacks:{label:context => formatearMonto(serie[context.dataIndex].total_gastado)}}},scales:{x:{grid:{display:false},border:{display:false},ticks:{color:estilos.getPropertyValue('--color-text-muted').trim(),font:{family:'Inter',size:11}}},y:{beginAtZero:true,border:{display:false},grid:{color:estilos.getPropertyValue('--color-border').trim()},ticks:{maxTicksLimit:4,color:estilos.getPropertyValue('--color-text-muted').trim(),font:{size:10},callback:value => new Intl.NumberFormat('es-CO',{notation:'compact',maximumFractionDigits:1}).format(Number(value))}}}}});
+		const actualizarTema=() => {
+			const colores=getComputedStyle(document.documentElement), texto=colores.getPropertyValue('--color-text-muted').trim();
+			chart.data.datasets[0].backgroundColor=colores.getPropertyValue('--color-accent').trim();
+			chart.options.scales!.x!.ticks!.color=texto; chart.options.scales!.y!.ticks!.color=texto;
+			chart.options.scales!.y!.grid!.color=colores.getPropertyValue('--color-border').trim(); chart.update('none');
+		};
+		document.addEventListener('varcasa:tema',actualizarTema);
+		document.addEventListener('astro:before-swap', () => {chart.destroy();document.removeEventListener('varcasa:tema',actualizarTema);},{once:true});
+	});
+</script>
+<style>
+	.resumen-estadisticas { display: grid; gap: 28px; background: var(--color-bg-elevated); border: 1px solid var(--color-border); border-radius: 20px; padding: 24px; }
+	.aclaracion { border-top: 1px solid var(--color-border); padding-top: 24px; }
+	.mini-icono { display: inline-flex; color: var(--color-accent); margin-bottom: 12px; }
+	.aclaracion h2 { font-size: 1rem; margin-bottom: 12px; }
+	.aclaracion p { color: var(--color-text-muted); font-size: .8rem; margin-bottom: 10px; max-width: 43ch; }
+	.analisis { display: grid; gap: 40px; margin-top: 40px; }
+	.periodo { margin-top: -8px; margin-bottom: 20px; }
+	.grafico { height: 245px; }
+	.evolucion { min-width: 0; }
+	.datos-grafico { margin-top: 20px; font-size: .75rem; }
+	.datos-grafico summary { min-height: 44px; cursor: pointer; color: var(--color-accent); display: flex; align-items: center; }
+	.datos-grafico ul { list-style: none; padding: 0; margin: 0; }
+	.datos-grafico li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+	.datos-grafico strong { overflow-wrap: anywhere; text-align: right; font-weight: 550; }
+	@media (min-width: 800px) { .resumen-estadisticas { grid-template-columns: 1.3fr 1fr; padding: 32px; gap: 56px; align-items: center; } .aclaracion { border-top: 0; border-left: 1px solid var(--color-border); padding: 0 0 0 32px; } .analisis { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 56px; } }
+</style>

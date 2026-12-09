@@ -1,24 +1,6 @@
-import type { APIRoute } from 'astro';
-import { crearClienteApi, ApiError } from '../../lib/api';
-import { env } from 'cloudflare:workers';
-
-export const prerender = false;
-
-export const POST: APIRoute = async (context) => {
-	if (!env.N8N_BASE_URL) {
-		return new Response(JSON.stringify({ error: 'Falta configurar N8N_BASE_URL.' }), { status: 500 });
-	}
-
-	try {
-		const cuerpo = await context.request.json();
-		const api = crearClienteApi(env.N8N_BASE_URL);
-		const pago = await api.registrarPagoSaldo(cuerpo);
-		return new Response(JSON.stringify(pago), {
-			status: 201,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	} catch (error) {
-		const mensaje = error instanceof ApiError ? error.message : 'No se pudo registrar el pago.';
-		return new Response(JSON.stringify({ error: mensaje }), { status: 502 });
-	}
-};
+import { endpoint } from '../../lib/http';
+import { filtros } from '../../lib/validation';
+export const GET = endpoint((api, c) => c.url.searchParams.has('id') ? api.transferencia(c.url.searchParams.get('id')) : api.transferencias(filtros(c.url.searchParams)));
+export const POST = endpoint((api, _c, b) => api.guardarTransferencia(b), 201, true);
+export const PUT = endpoint((api, _c, b) => api.guardarTransferencia(b, true), 200, true);
+export const DELETE = endpoint((api, c) => api.eliminarTransferencia(c.url.searchParams.get('id')));

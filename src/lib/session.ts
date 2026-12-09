@@ -1,5 +1,5 @@
 // Manejo de la cookie de sesion httpOnly.
-// No hay tabla de sesiones en el backend (solo /login valida el password), asi que
+// No hay tabla de sesiones: /api/login valida APP_PASSWORD y
 // la sesion se implementa como un token firmado (HMAC-SHA256) que el propio Astro
 // SSR emite y verifica. El secreto vive en la variable de entorno SESSION_SECRET.
 
@@ -41,21 +41,13 @@ export async function cookieEsValida(secreto: string, valor: string | undefined)
 	if (marca !== 'autenticado') return false;
 
 	const expira = Number(expiraStr);
-	if (!Number.isFinite(expira) || Date.now() > expira) return false;
+	if (!Number.isSafeInteger(expira) || Date.now() >= expira) return false;
 
 	const payload = `${marca}.${expiraStr}`;
 	const clave = await obtenerClave(secreto);
-	const firmaEsperada = await crypto.subtle.sign('HMAC', clave, new TextEncoder().encode(payload));
-	const firmaEsperadaHex = bufferAHex(firmaEsperada);
-
-	if (firmaEsperadaHex.length !== firmaHex.length) return false;
-
-	// Comparacion en tiempo constante.
-	let diferencia = 0;
-	for (let i = 0; i < firmaEsperadaHex.length; i++) {
-		diferencia |= firmaEsperadaHex.charCodeAt(i) ^ firmaHex.charCodeAt(i);
-	}
-	return diferencia === 0;
+	if (!/^[a-f0-9]{64}$/.test(firmaHex)) return false;
+	const firma = Uint8Array.from(firmaHex.match(/../g)!, par => parseInt(par, 16));
+	return crypto.subtle.verify('HMAC', clave, firma, new TextEncoder().encode(payload));
 }
 
 export const COOKIE = {

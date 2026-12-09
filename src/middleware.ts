@@ -1,36 +1,24 @@
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
 import { COOKIE, cookieEsValida } from './lib/session';
-
-// Rutas que no requieren sesion activa.
-const RUTAS_PUBLICAS = ['/login', '/api/login'];
+import { origenPermitido } from './lib/security';
 
 export const onRequest = defineMiddleware(async (context, next) => {
-	const { pathname } = context.url;
-
-	// Assets estaticos no pasan por la logica de sesion.
-	if (
-		pathname.startsWith('/_astro') ||
-		pathname === '/favicon.svg' ||
-		pathname === '/favicon.ico'
-	) {
-		return next();
-	}
-
-	const esRutaPublica = RUTAS_PUBLICAS.includes(pathname);
-	const secreto = env.SESSION_SECRET;
-	const valorCookie = context.cookies.get(COOKIE.nombre)?.value;
-
-	const autenticado = secreto ? await cookieEsValida(secreto, valorCookie) : false;
+	const pathname = context.url.pathname.replace(/\/+$/, '') || '/';
+	const esApi = pathname === '/api' || pathname.startsWith('/api/');
+	const respuesta = (error: string, status: number) => new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+	if (!origenPermitido(context.request)) return respuesta('Origen de la solicitud no permitido.', 403);
+	const autenticado = Boolean(env.SESSION_SECRET?.length >= 32 && await cookieEsValida(env.SESSION_SECRET, context.cookies.get(COOKIE.nombre)?.value));
 	context.locals.session = { autenticado };
-
-	if (!autenticado && !esRutaPublica) {
-		return context.redirect('/login');
-	}
-
-	if (autenticado && pathname === '/login') {
-		return context.redirect('/');
-	}
-
-	return next();
+	let response: Response;
+	if (!autenticado && pathname !== '/login' && pathname !== '/api/login') {
+		response = esApi ? respuesta('Inicia sesión para continuar.', 401) : context.redirect('/login', 302);
+	} else if (autenticado && pathname === '/login') response = context.redirect('/', 302);
+	else response = await next();
+	response.headers.set('Cache-Control', 'private, no-store');
+	response.headers.set('Vary', 'Cookie');
+	response.headers.set('X-Content-Type-Options', 'nosniff');
+	response.headers.set('X-Frame-Options', 'DENY');
+	response.headers.set('Referrer-Policy', 'same-origin');
+	return response;
 });

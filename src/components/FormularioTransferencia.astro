@@ -1,0 +1,74 @@
+---
+import Icono from './Icono.astro';
+import { fechaHoy } from '../lib/format';
+import { centavos } from '../lib/finance';
+import { rutaRegreso } from '../lib/ui';
+import type { Transferencia } from '../lib/types';
+const { transferencia, saldo = '0.00' } = Astro.props as { transferencia?: Transferencia; saldo?: string };
+const de = transferencia?.de_quien ?? (centavos(saldo)>0n ? 'paya' : 'meman');
+const a = de === 'meman' ? 'paya' : 'meman';
+const volver = rutaRegreso(Astro.url.searchParams.get('volver'),'/');
+---
+<form id="form-transferencia" class="form-stack" method="post" action="/api/pagos-saldo" data-id={transferencia?.id ?? ''} data-volver={volver}>
+	<div class="explicacion"><span><Icono nombre="movimientos" tamano={21} /></span><p>Una transferencia modifica el saldo entre ustedes.<br /><strong>No es un gasto adicional del hogar.</strong></p></div>
+	<fieldset><legend>¿Quién le transfiere a quién?</legend><input name="de_quien" type="hidden" value={de} /><input name="a_quien" type="hidden" value={a} /><div class="direccion" aria-live="polite" aria-atomic="true">
+		<div id="persona-origen" class:list={['persona-transferencia', de === 'meman' ? 'meman' : 'paula']}><span class="avatar">{de === 'meman' ? 'M' : 'P'}</span><span class="rol">Transfiere</span><strong class="nombre">{de === 'meman' ? 'Meman' : 'Paula'}</strong></div>
+		<button id="cambiar-direccion" type="button" class="boton-icono" aria-label="Intercambiar quién transfiere y quién recibe"><Icono nombre="movimientos" tamano={20} /></button>
+		<div id="persona-destino" class:list={['persona-transferencia', a === 'meman' ? 'meman' : 'paula']}><span class="avatar">{a === 'meman' ? 'M' : 'P'}</span><span class="rol">Recibe</span><strong class="nombre">{a === 'meman' ? 'Meman' : 'Paula'}</strong></div>
+	</div></fieldset>
+	<div class="monto-transferencia"><label for="monto-transferencia">Monto de la transferencia</label><div><span aria-hidden="true">$</span><input id="monto-transferencia" name="monto" type="number" min="0.01" max="9999999999.99" step="0.01" inputmode="decimal" required placeholder="0" value={transferencia?.monto ?? (centavos(saldo)!==0n ? saldo.replace('-','') : '')} /><span>COP</span></div>{!transferencia && centavos(saldo)!==0n && <p class="ayuda">Este monto liquida el saldo. Puedes cambiarlo para hacer un abono.</p>}</div>
+	<div class="campo"><label for="fecha-transferencia">Fecha</label><input id="fecha-transferencia" name="fecha" type="date" required value={transferencia?.fecha ?? fechaHoy()} /></div>
+	<div class="campo"><label for="descripcion-transferencia">Nota <span class="texto-muted">(opcional)</span></label><input id="descripcion-transferencia" name="descripcion" maxlength="255" placeholder="Por ejemplo: abono de la semana" value={transferencia?.descripcion ?? ''} /></div>
+	<p id="error-transferencia" class="mensaje-error" role="alert" tabindex="-1" hidden></p>
+	<div class="form-acciones"><div class="barra-guardar"><button type="submit" class="boton boton-primario" id="guardar-transferencia"><Icono nombre="check" tamano={18} /><span>{transferencia ? 'Guardar cambios' : 'Registrar transferencia'}</span></button></div><a class="boton boton-texto" href={volver}>Cancelar</a>{transferencia && <button type="button" id="eliminar-transferencia" class="boton boton-peligro"><Icono nombre="eliminar" tamano={17} />Eliminar transferencia</button>}</div>
+</form>
+<script>
+	import { alCargar, solicitar, ocupado, mostrarError, volverConExito } from '../lib/client';
+	import { fechaHoy } from '../lib/format';
+	alCargar<HTMLFormElement>('#form-transferencia',form => {
+		const de = form.elements.namedItem('de_quien') as HTMLInputElement, a = form.elements.namedItem('a_quien') as HTMLInputElement;
+		const error = form.querySelector<HTMLElement>('#error-transferencia')!, guardar = form.querySelector<HTMLButtonElement>('#guardar-transferencia')!;
+		let enviando = false;
+		if (!form.dataset.id) (form.elements.namedItem('fecha') as HTMLInputElement).value = fechaHoy();
+		form.querySelector('#cambiar-direccion')?.addEventListener('click',() => {
+			[de.value,a.value] = [a.value,de.value];
+			for (const [selector,valor] of [['#persona-origen',de.value],['#persona-destino',a.value]]) {
+				const persona = form.querySelector<HTMLElement>(selector)!;
+				persona.classList.toggle('meman',valor==='meman'); persona.classList.toggle('paula',valor==='paya');
+				persona.querySelector('.nombre')!.textContent = valor==='meman' ? 'Meman' : 'Paula'; persona.querySelector('.avatar')!.textContent = valor==='meman' ? 'M' : 'P';
+			}
+		});
+		form.addEventListener('submit',async e => {
+			e.preventDefault(); if (enviando || !form.reportValidity()) return;
+			const cuerpo = { ...Object.fromEntries(new FormData(form)), ...(form.dataset.id ? {id:Number(form.dataset.id)} : {}) };
+			enviando=true; ocupado(form,true); error.hidden=true; guardar.querySelector('span')!.textContent='Guardando…';
+			try { await solicitar('/api/pagos-saldo',form.dataset.id ? 'PUT' : 'POST',cuerpo); guardar.querySelector('span')!.textContent='Guardado'; if (form.isConnected) await volverConExito(form.dataset.volver ?? '/',form.dataset.id ? 'Transferencia actualizada' : 'Transferencia registrada'); }
+			catch (errorServidor) { mostrarError(error,errorServidor); enviando=false; ocupado(form,false); guardar.querySelector('span')!.textContent=form.dataset.id ? 'Guardar cambios' : 'Registrar transferencia'; }
+		});
+		form.querySelector('#eliminar-transferencia')?.addEventListener('click',async () => {
+			if (enviando || !confirm('¿Eliminar esta transferencia? El saldo se actualizará. Esta acción no se puede deshacer.')) return;
+			enviando=true; ocupado(form,true); error.hidden=true;
+			try { await solicitar(`/api/pagos-saldo?id=${form.dataset.id}`,'DELETE'); if (form.isConnected) await volverConExito(form.dataset.volver ?? '/movimientos','Transferencia eliminada'); }
+			catch (e) { mostrarError(error,e); enviando=false; ocupado(form,false); }
+		});
+	});
+</script>
+<style>
+	.explicacion { display: flex; align-items: start; gap: 12px; padding: 16px; background: var(--color-soft); border-radius: 14px; color: var(--color-accent); }
+	.explicacion p { font-size: .75rem; line-height: 1.7; }
+	.explicacion strong { font-weight: 550; }
+	.direccion { display: grid; grid-template-columns: minmax(0,1fr) 44px minmax(0,1fr); gap: 16px; align-items: center; padding: 10px 0; }
+	.persona-transferencia { display: flex; align-items: center; flex-direction: column; gap: 3px; }
+	.avatar { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--color-meman-soft); font-weight: 650; margin-bottom: 6px; }
+	.paula .avatar { background: var(--color-paula-soft); }
+	.rol { color: var(--color-text-muted); font-size: .65rem; }
+	.nombre { font-size: .9rem; font-weight: 600; }
+	#cambiar-direccion { border: 1px solid var(--color-border); background: var(--color-bg-elevated); }
+	.monto-transferencia { border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); padding: 22px 0; }
+	.monto-transferencia > label { color: var(--color-text-muted); }
+	.monto-transferencia > div { display: flex; gap: 8px; align-items: baseline; margin: 10px 0; }
+	.monto-transferencia > div > span:first-child { font-size: 1.75rem; color: var(--color-text-muted); }
+	.monto-transferencia input { font-size: clamp(1.75rem,8vw,2.75rem); font-weight: 600; letter-spacing: -.06em; background: transparent; border: 0; padding: 0; appearance: textfield; }
+	.monto-transferencia input::-webkit-inner-spin-button { appearance: none; }
+	.monto-transferencia > div > span:last-child { font-size: .65rem; color: var(--color-text-muted); }
+</style>

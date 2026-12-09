@@ -1,0 +1,42 @@
+---
+import Icono from './Icono.astro';
+import IconoCategoria from './IconoCategoria.astro';
+import { formatearMonto, formatearFechaCorta } from '../lib/format';
+import type { Movimiento } from '../lib/types';
+const { movimiento: m, volver = '/movimientos' } = Astro.props as { movimiento: Movimiento; volver?: string };
+const gasto = m.tipo === 'gasto';
+const dato = m.datos;
+const descripcion = gasto ? dato.descripcion : dato.descripcion || 'Abono al saldo';
+const href = `${gasto ? '/gastos' : '/transferencias'}/${dato.id}/editar?volver=${encodeURIComponent(volver)}`;
+const nombre = (persona: string) => persona === 'meman' ? 'Meman' : persona === 'paya' ? 'Paula' : 'Ambos';
+const porcentaje = (valor: string) => Number(valor).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+const etiquetaAccesible = m.tipo==='gasto'
+	? `Editar gasto: ${descripcion}, ${formatearMonto(dato.monto)}, ${m.datos.categoria_nombre}, ${dato.fecha}. Pagó ${nombre(m.datos.pagado_por)}. Meman asume ${porcentaje(m.datos.split_meman)} por ciento y Paula ${porcentaje(m.datos.split_paya)} por ciento.`
+	: `Editar transferencia: ${descripcion}, ${formatearMonto(dato.monto)}, ${dato.fecha}. De ${nombre(m.datos.de_quien)} para ${nombre(m.datos.a_quien)}.`;
+---
+<a href={href} class:list={['movimiento', { transferencia: !gasto }]} aria-label={etiquetaAccesible}>
+	{m.tipo === 'gasto' ? <IconoCategoria icono={m.datos.icono} color={m.datos.color} /> : <span class="icono-transferencia"><Icono nombre="movimientos" tamano={20} /></span>}
+	<div class="movimiento-info">
+		<p class="tipo-fecha">{m.tipo === 'gasto' ? m.datos.categoria_nombre : 'Transferencia'}<span>· {formatearFechaCorta(dato.fecha)}</span></p>
+		<p class="descripcion">{descripcion}</p>
+		{m.tipo === 'gasto' ? <p class="meta"><span class:list={{ meman: m.datos.pagado_por === 'meman', paula: m.datos.pagado_por === 'paya' }}>{nombre(m.datos.pagado_por)} {m.datos.pagado_por==='conjunto' ? 'pagaron' : 'pagó'}</span><span class="division" title={`Meman ${porcentaje(m.datos.split_meman)}% · Paula ${porcentaje(m.datos.split_paya)}%`}>M {porcentaje(m.datos.split_meman)}% · P {porcentaje(m.datos.split_paya)}%</span></p> : <p class="meta direccion">{nombre(m.datos.de_quien)} <Icono nombre="flecha" tamano={12} /> {nombre(m.datos.a_quien)}</p>}
+	</div>
+	<div class="movimiento-importe"><strong class="numero">{formatearMonto(dato.monto)}</strong><span>{gasto ? 'Gasto' : 'Entre ustedes'}<Icono nombre="editar" tamano={12} /></span></div>
+</a>
+<style>
+	.movimiento { display: flex; gap: 12px; align-items: center; padding: 18px 0; border-bottom: 1px solid var(--color-border); text-decoration: none; color: var(--color-text); min-width: 0; }
+	.movimiento:last-child { border-bottom: 0; }
+	.movimiento-info { flex: 1; min-width: 0; }
+	.tipo-fecha { display: flex; flex-wrap: wrap; gap: 4px; font-size: .65rem; color: var(--color-text-muted); margin-bottom: 2px; }
+	.descripcion { font-size: .88rem; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 9px; font-size: .64rem; margin-top: 4px; color: var(--color-text-muted); }
+	.division { color: var(--color-text-muted); }
+	.movimiento-importe { text-align: right; max-width: 43%; min-width: 0; }
+	.movimiento-importe strong { display: block; font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+	.movimiento-importe > span { display: flex; align-items: center; justify-content: end; gap: 6px; color: var(--color-text-muted); font-size: .6rem; margin-top: 4px; }
+	.icono-transferencia { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--color-border); border-radius: 13px; color: var(--color-accent); background: var(--color-bg-elevated-2); }
+	.transferencia .tipo-fecha { color: var(--color-accent); }
+	.direccion { gap: 6px; }
+	@media (hover: hover) { .movimiento:hover .descripcion { color: var(--color-accent); } }
+	@media (max-width: 359px) { .movimiento { gap: 8px; } .movimiento-importe strong { font-size: .8rem; } .division { width: 100%; } }
+</style>

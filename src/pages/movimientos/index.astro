@@ -1,0 +1,90 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SelectorMes from '../../components/SelectorMes.astro';
+import MovimientoFila from '../../components/MovimientoFila.astro';
+import Icono from '../../components/Icono.astro';
+import ErrorBanner from '../../components/ErrorBanner.astro';
+import { conServicios } from '../../lib/db';
+import { errorPublico } from '../../lib/errors';
+import { filtros, mesValido } from '../../lib/validation';
+import { mesReferenciaActual, formatearFechaCorta } from '../../lib/format';
+import { tipoMovimiento } from '../../lib/ui';
+import type { Movimiento } from '../../lib/types';
+let mes = mesReferenciaActual(), datos, error;
+const parametros = new URLSearchParams(Astro.url.searchParams);
+const tipo = tipoMovimiento(parametros.get('tipo'));
+try {
+	mes = mesValido(parametros.get('mes') ?? mes);
+	parametros.set('mes',mes); parametros.set('limite','51');
+	const f = filtros(parametros);
+	datos = await conServicios(async api => {
+		const categorias = await api.categorias();
+		let movimientos: Movimiento[];
+		if (tipo === 'gasto') movimientos = (await api.gastos(f)).map(datos => ({ tipo: 'gasto', datos }));
+		else if (tipo === 'transferencia') movimientos = (await api.transferencias(f)).map(datos => ({ tipo:'transferencia',datos }));
+		else movimientos = await api.movimientos(f);
+		return { categorias, movimientos: movimientos.slice(0,50), haySiguiente: movimientos.length > 50, f };
+	});
+} catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
+const grupos = new Map<string, Movimiento[]>();
+for (const m of datos?.movimientos ?? []) { if (!grupos.has(m.datos.fecha)) grupos.set(m.datos.fecha,[]); grupos.get(m.datos.fecha)!.push(m); }
+const volver = `/movimientos?${Astro.url.searchParams}`;
+const filtrosActivos = ['categoria_id','pagado_por','desde','hasta'].some(k => parametros.has(k)) || tipo !== 'todos';
+function pagina(offset: number) { const p = new URLSearchParams(parametros); p.delete('limite'); p.set('offset',String(offset)); return `/movimientos?${p}`; }
+---
+<BaseLayout titulo="Movimientos">
+	<div class="contenedor">
+		<div class="pagina-cabecera"><div><p class="sobre-titulo">Su día a día</p><h1>Movimientos</h1><p class="bajada">Lo que gastan y lo que se transfieren.</p></div><SelectorMes mes={mes} accion="/movimientos" /></div>
+		{error && <ErrorBanner mensaje={error} />}
+		{datos && <>
+			<form id="filtros-movimientos" action="/movimientos" method="get">
+				<input type="hidden" name="mes" value={mes} />
+				<div class="barra-filtros"><fieldset class="tipos"><legend class="visualmente-oculto">Tipo de movimiento</legend>{[{valor:'todos',nombre:'Todos'},{valor:'gasto',nombre:'Gastos'},{valor:'transferencia',nombre:'Transferencias'}].map(t => <label><input type="radio" name="tipo" value={t.valor} checked={tipo === t.valor} /><span>{t.nombre}</span></label>)}</fieldset><button id="abrir-filtros" type="button" class:list={['boton boton-secundario', { marcado: filtrosActivos }]} aria-expanded={filtrosActivos} aria-controls="panel-filtros"><Icono nombre="filtro" tamano={18} />Filtros{filtrosActivos && <span class="punto-filtro" aria-label="Hay filtros activos"></span>}</button></div>
+				<div id="panel-filtros" class="panel-filtros" hidden={!filtrosActivos}>
+					<label class="campo">Categoría<select name="categoria_id"><option value="">Todas las categorías</option>{datos.categorias.map(c => <option value={c.id} selected={datos!.f.categoria_id === c.id}>{c.nombre}{!c.activa ? ' (inactiva)' : ''}</option>)}</select></label>
+					<label class="campo">Pagó o transfirió<select name="pagado_por"><option value="">Cualquiera</option><option value="meman" selected={datos.f.pagado_por === 'meman'}>Meman</option><option value="paya" selected={datos.f.pagado_por === 'paya'}>Paula</option><option value="conjunto" selected={datos.f.pagado_por === 'conjunto'}>Ambos</option></select></label>
+					<label class="campo">Desde<input type="date" name="desde" value={Astro.url.searchParams.get('desde') ?? ''} /></label><label class="campo">Hasta<input type="date" name="hasta" value={Astro.url.searchParams.get('hasta') ?? ''} /></label>
+					<div class="acciones-filtros"><button type="submit" class="boton boton-primario">Aplicar filtros</button><a href={`/movimientos?mes=${mes}`} class="boton boton-texto">Limpiar</a></div>
+					{datos.f.categoria_id && <p class="ayuda nota-filtros">Las transferencias no tienen categoría y quedan fuera de este filtro.</p>}
+				</div>
+				<noscript><button type="submit" class="boton boton-secundario">Mostrar movimientos</button></noscript>
+			</form>
+			<div class="lista-cabecera"><p>{datos.movimientos.length ? 'Toca un movimiento para editarlo' : 'Tus movimientos aparecerán aquí'}</p><a class="enlace-suave" href={`/transferencias/nueva?volver=${encodeURIComponent(volver)}`}><Icono nombre="movimientos" tamano={16} />Transferir</a></div>
+			{datos.movimientos.length ? <div class="lista-movimientos">{Array.from(grupos).map(([fecha,movimientos]) => <section class="grupo-dia"><h2>{formatearFechaCorta(fecha)} <span>{fecha.slice(0,4)}</span></h2><div>{movimientos.map(m => <MovimientoFila movimiento={m} volver={volver} />)}</div></section>)}</div> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre={filtrosActivos ? 'filtro' : 'vacio'} tamano={28} /></span><h2>{filtrosActivos ? 'No encontramos movimientos' : 'Todavía no hay movimientos'}</h2><p>{filtrosActivos ? 'Prueba con otros filtros o consulta otro mes.' : 'Los gastos y las transferencias que registren se organizan aquí.'}</p>{filtrosActivos ? <a class="boton boton-secundario" href={`/movimientos?mes=${mes}`}>Limpiar filtros</a> : <a class="boton boton-secundario" href={`/gastos/nuevo?volver=${encodeURIComponent(volver)}`}>Registrar un gasto</a>}</div>}
+			<nav class="paginacion" aria-label="Páginas de movimientos">{datos.f.offset > 0 && <a class="boton boton-secundario" href={pagina(Math.max(0,datos.f.offset-50))}><Icono nombre="izquierda" tamano={16} />Anteriores</a>}{datos.haySiguiente && <a class="boton boton-secundario" href={pagina(datos.f.offset+50)}>Más movimientos<Icono nombre="derecha" tamano={16} /></a>}</nav>
+		</>}
+	</div>
+</BaseLayout>
+<script>
+	import { alCargar, navegarFormulario } from '../../lib/client';
+	alCargar<HTMLFormElement>('#filtros-movimientos', form => {
+		const boton = form.querySelector<HTMLButtonElement>('#abrir-filtros')!, panel = form.querySelector<HTMLElement>('#panel-filtros')!;
+		boton.addEventListener('click', () => { panel.hidden = !panel.hidden; boton.setAttribute('aria-expanded',String(!panel.hidden)); });
+		form.addEventListener('submit', e => { e.preventDefault(); if (form.reportValidity()) navegarFormulario(form); });
+		form.querySelectorAll('input[name="tipo"]').forEach(radio => radio.addEventListener('change', () => { if (form.reportValidity()) navegarFormulario(form); }));
+	});
+</script>
+<style>
+	.barra-filtros { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+	.tipos { display: flex; background: var(--color-bg-elevated-2); padding: 4px; border-radius: 12px; max-width: 100%; }
+	.tipos label { position: relative; cursor: pointer; }
+	.tipos input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+	.tipos span { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 13px; font-size: .75rem; color: var(--color-text-muted); border-radius: 9px; }
+	.tipos input:checked + span { background: var(--color-bg-elevated); color: var(--color-text); box-shadow: 0 1px 3px #00000008; }
+	.tipos input:focus-visible + span { outline: 2px solid var(--color-accent); }
+	#abrir-filtros { min-height: 48px; padding-inline: 14px; font-size: .78rem; }
+	#abrir-filtros.marcado { border-color: var(--color-accent); }
+	.punto-filtro { width: 6px; height: 6px; background: var(--color-accent); border-radius: 50%; }
+	.panel-filtros { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; background: var(--color-bg-elevated); border: 1px solid var(--color-border); padding: 20px; border-radius: 16px; margin-top: 16px; }
+	.acciones-filtros { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; }
+	.nota-filtros { grid-column: 1 / -1; }
+	.lista-cabecera { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin: 20px 0 6px; }
+	.lista-cabecera > p { font-size: .7rem; color: var(--color-text-muted); }
+	.lista-cabecera a { font-size: .75rem; white-space: nowrap; }
+	.grupo-dia { display: grid; min-width: 0; }
+	.grupo-dia > h2 { padding: 20px 0 4px; color: var(--color-text-muted); text-transform: uppercase; font-size: .65rem; letter-spacing: .06em; }
+	.grupo-dia > h2 span { font-weight: 450; margin-left: 5px; }
+	.paginacion { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 24px; }
+	@media (min-width: 800px) { .grupo-dia { grid-template-columns: 100px minmax(0,1fr); gap: 24px; } .grupo-dia > h2 { padding-top: 30px; } .panel-filtros { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+	@media (max-width: 359px) { .tipos span { padding: 8px 10px; font-size: .7rem; } .panel-filtros { padding: 14px; } }
+</style>

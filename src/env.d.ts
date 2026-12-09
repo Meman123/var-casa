@@ -1,23 +1,9 @@
 /// <reference types="astro/client" />
-
-declare namespace App {
-	interface Locals {
-		session: {
-			autenticado: boolean;
-		};
-	}
-}
-
-// Variables de entorno del Worker de Cloudflare (Pages). Se configuran en el
-// dashboard de Cloudflare Pages (produccion) o en .dev.vars (desarrollo local).
+declare namespace App { interface Locals { session: { autenticado: boolean } } }
 interface EnvVars {
-	N8N_BASE_URL: string;
+	APP_PASSWORD: string;
 	SESSION_SECRET: string;
+	HYPERDRIVE: { connectionString: string };
+	LOGIN_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
-
-// Declaracion minima del modulo nativo de Cloudflare Workers, en vez de traer
-// el paquete completo @cloudflare/workers-types (que pisa tipos globales del
-// DOM como HTMLElement/Response y genera falsos conflictos de tipos).
-declare module 'cloudflare:workers' {
-	export const env: EnvVars;
-}
+declare module 'cloudflare:workers' { export const env: EnvVars; }

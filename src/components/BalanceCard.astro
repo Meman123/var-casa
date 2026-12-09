@@ -1,133 +1,37 @@
 ---
+import Icono from './Icono.astro';
 import { formatearMonto } from '../lib/format';
-import type { Balance } from '../lib/types';
-
-interface Props {
-	balance: Balance;
-}
-
-const { balance } = Astro.props;
-const { diferencia_meman, pagado_meman, pagado_paya, total_gastado } = balance;
-
-const aPaz = Math.round(diferencia_meman) === 0;
-const pagaPaya = diferencia_meman > 0;
-const monto = Math.abs(diferencia_meman);
+import { centavos, decimal } from '../lib/finance';
+import type { Saldo } from '../lib/types';
+const { balance } = Astro.props as { balance: Saldo };
+const saldo = centavos(balance.saldo_meman);
+const monto = decimal(saldo < 0n ? -saldo : saldo);
+const aMano = saldo === 0n;
 ---
-
-<div class="tarjeta-balance">
-	<div class="brillo" aria-hidden="true"></div>
-
-	<p class="etiqueta">Balance del mes</p>
-
-	{
-		aPaz ? (
-			<p class="frase-paz">Están a paz y salvo ✓</p>
-		) : (
-			<>
-				<p class="monto-grande">{formatearMonto(monto)}</p>
-				<p class="frase">
-					{pagaPaya ? 'Paya le debe a Meman' : 'Meman le debe a Paya'}
-				</p>
-			</>
-		)
-	}
-
-	<div class="totales">
-		<div>
-			<span>Meman pagó</span>
-			<strong>{formatearMonto(pagado_meman)}</strong>
-		</div>
-		<div>
-			<span>Paya pagó</span>
-			<strong>{formatearMonto(pagado_paya)}</strong>
-		</div>
-		<div>
-			<span>Total del mes</span>
-			<strong>{formatearMonto(total_gastado)}</strong>
-		</div>
-	</div>
-</div>
-
+<section class:list={['saldo', { saldado: aMano }]} aria-labelledby="titulo-saldo">
+	<div class="saldo-cabecera"><span class="sobre-titulo">Entre ustedes</span><span class="alcance"><span></span> Saldo acumulado</span></div>
+	<div class="personas" aria-hidden="true"><span class="persona" class:list={{ paula: saldo > 0n }}>{aMano ? 'M' : saldo > 0n ? 'P' : 'M'}</span><span class="conexion"><Icono nombre={aMano ? 'check' : 'flecha'} tamano={20} /></span><span class="persona" class:list={{ paula: saldo <= 0n }}>{aMano ? 'P' : saldo > 0n ? 'M' : 'P'}</span></div>
+	<h2 id="titulo-saldo">{aMano ? 'Están a mano' : saldo > 0n ? 'Paula le debe a Meman' : 'Meman le debe a Paula'}</h2>
+	<p class="saldo-monto numero">{formatearMonto(monto)} <span>COP</span></p>
+	<p class="saldo-ayuda">{aMano ? 'Todo al día. Un gasto menos de qué preocuparse.' : 'Una transferencia y sus cuentas quedan al día.'}</p>
+	<a class:list={['boton', aMano ? 'boton-secundario' : 'boton-primario']} href="/transferencias/nueva?volver=%2F"><Icono nombre="movimientos" tamano={18} />Registrar transferencia<Icono nombre="flecha" tamano={18} /></a>
+	<p class="nota-global">Incluye todos los meses</p>
+</section>
 <style>
-	/* Widget tipo tarjeta de credito: gradiente oscuro fijo (no depende del
-	   tema claro/oscuro, igual que una tarjeta fisica), con texto claro. */
-	.tarjeta-balance {
-		position: relative;
-		overflow: hidden;
-		text-align: center;
-		border-radius: var(--radio);
-		padding: var(--espacio-5) var(--espacio-4) var(--espacio-4);
-		background: linear-gradient(155deg, color-mix(in srgb, var(--color-accent) 55%, #0a0f0c) 0%, #14110f 55%, #0b0a09 100%);
-		color: #f7f4ef;
-		box-shadow: var(--sombra);
-		border: 1px solid rgba(255, 255, 255, 0.08);
-	}
-
-	/* Reflejo sutil, como el brillo de una tarjeta fisica bajo la luz. */
-	.brillo {
-		position: absolute;
-		inset: -40% -20% auto auto;
-		width: 60%;
-		height: 140%;
-		background: radial-gradient(closest-side, color-mix(in srgb, var(--color-accent) 45%, transparent), transparent 70%);
-		opacity: 0.5;
-		pointer-events: none;
-	}
-
-	.etiqueta {
-		position: relative;
-		font-size: 0.78rem;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		margin-bottom: var(--espacio-2);
-		color: rgba(247, 244, 239, 0.65);
-	}
-
-	.monto-grande {
-		position: relative;
-		font-size: 3.2rem;
-		font-weight: 800;
-		margin: 0;
-		letter-spacing: -0.03em;
-		line-height: 1.05;
-	}
-
-	.frase {
-		position: relative;
-		margin: 6px 0 var(--espacio-5);
-		color: rgba(247, 244, 239, 0.7);
-		font-weight: 500;
-	}
-
-	.frase-paz {
-		position: relative;
-		margin: var(--espacio-2) 0 var(--espacio-5);
-		font-size: 1.4rem;
-		font-weight: 700;
-	}
-
-	.totales {
-		position: relative;
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: var(--espacio-2);
-		border-top: 1px solid rgba(255, 255, 255, 0.14);
-		padding-top: var(--espacio-3);
-	}
-
-	.totales div {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.totales span {
-		font-size: 0.72rem;
-		color: rgba(247, 244, 239, 0.6);
-	}
-
-	.totales strong {
-		font-size: 1rem;
-		font-weight: 700;
-	}
+	.saldo { border-radius: 24px; background: var(--color-soft); padding: 24px; }
+	.saldo-cabecera { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 22px; }
+	.sobre-titulo { margin: 0; font-size: .63rem; }
+	.alcance { font-size: .65rem; color: var(--color-accent); display: flex; align-items: center; gap: 5px; }
+	.alcance span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+	.personas { display: flex; align-items: center; margin-bottom: 14px; }
+	.persona { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--color-bg-elevated); color: var(--color-meman); font-weight: 650; font-size: .8rem; }
+	.persona.paula { color: var(--color-paula); }
+	.conexion { display: inline-flex; padding-inline: 12px; color: var(--color-accent); }
+	h2 { font-size: 1rem; font-weight: 550; letter-spacing: -.02em; }
+	.saldo-monto { font-size: clamp(1.8rem,8.5vw,3.3rem); font-weight: 650; line-height: 1.15; margin: 12px 0; overflow-wrap: anywhere; }
+	.saldo-monto span { display: inline-block; font-size: .65rem; letter-spacing: .03em; color: var(--color-text-muted); font-weight: 550; }
+	.saldo-ayuda { font-size: .8rem; color: var(--color-text-muted); margin-bottom: 22px; }
+	.boton { width: 100%; justify-content: space-between; font-size: .82rem; padding-inline: 15px; }
+	.nota-global { color: var(--color-text-muted); font-size: .65rem; text-align: center; margin-top: 12px; }
+	@media (min-width: 800px) { .saldo { padding: 32px; } .saldo-cabecera { margin-bottom: 36px; } }
 </style>

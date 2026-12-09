@@ -10,15 +10,24 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "check": "astro check"
+    "check": "astro check",
+    "test": "node --experimental-transform-types --test tests/*.test.ts",
+    "test:ui": "node --experimental-transform-types tests/ui-browser.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "dev:status": "astro dev status",
+    "dev:stop": "astro dev stop",
+    "dev:logs": "astro dev logs"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.1.1",
-    "astro": "^7.0.6",
-    "chart.js": "^4.5.1"
+    "@astrojs/cloudflare": "^14.4.10",
+    "astro": "^7.4.14",
+    "chart.js": "^4.6.3",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.9",
-    "typescript": "^6.0.3"
+    "@astrojs/check": "^0.9.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.172.1"
   }
 }

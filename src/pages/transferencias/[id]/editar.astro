@@ -1,0 +1,19 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import FormularioTransferencia from '../../../components/FormularioTransferencia.astro';
+import ErrorBanner from '../../../components/ErrorBanner.astro';
+import { conServicios } from '../../../lib/db';
+import { errorPublico } from '../../../lib/errors';
+import Icono from '../../../components/Icono.astro';
+import { rutaRegreso } from '../../../lib/ui';
+const volver=rutaRegreso(Astro.url.searchParams.get('volver'),'/movimientos');
+let transferencia, error;
+try { transferencia = await conServicios(api => api.transferencia(Astro.params.id)); }
+catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
+---
+<BaseLayout titulo="Editar transferencia" ocultarAgregar><div class="contenedor contenedor-angosto">
+	<a class="volver" href={volver}><Icono nombre="izquierda" tamano={17} />Volver a los movimientos</a>
+	<div class="pagina-cabecera"><div><p class="sobre-titulo">Ajustar un abono</p><h1>Editar transferencia</h1></div></div>
+	{error && <ErrorBanner mensaje={error} />}
+	{transferencia && <FormularioTransferencia transferencia={transferencia} />}
+</div></BaseLayout>

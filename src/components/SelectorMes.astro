@@ -1,0 +1,33 @@
+---
+import Icono from './Icono.astro';
+import { formatearMesReferencia } from '../lib/format';
+import { moverMes } from '../lib/ui';
+interface Props { mes: string; accion?: string; }
+const { mes, accion = Astro.url.pathname } = Astro.props;
+const parametros = new URLSearchParams(Astro.url.searchParams);
+parametros.delete('mes'); parametros.delete('offset');
+function enlace(valor: string) { const p = new URLSearchParams(parametros); p.set('mes',valor); return `${accion}?${p}`; }
+---
+<div class="selector-mes">
+	<a class="boton-icono" href={enlace(moverMes(mes,-1))} aria-label="Mes anterior"><Icono nombre="izquierda" tamano={18} /></a>
+	<form action={accion} class="form-mes" method="get">
+		{Array.from(parametros).map(([k,v]) => <input type="hidden" name={k} value={v} />)}
+		<label><Icono nombre="calendario" tamano={16} /><span>{formatearMesReferencia(mes)}</span><input type="month" name="mes" value={mes} min="0001-01" max="9999-12" required aria-label="Seleccionar mes" /></label>
+		<noscript><button class="boton boton-secundario">Ver</button></noscript>
+	</form>
+	<a class="boton-icono" href={enlace(moverMes(mes,1))} aria-label="Mes siguiente"><Icono nombre="derecha" tamano={18} /></a>
+</div>
+<script>
+	import { alCargar, navegarFormulario } from '../lib/client';
+	alCargar<HTMLFormElement>('.form-mes', form => {
+		form.addEventListener('submit', e => { e.preventDefault(); if (form.reportValidity()) navegarFormulario(form); });
+		form.querySelector('input[type="month"]')?.addEventListener('change', () => { if (form.reportValidity()) navegarFormulario(form); });
+	});
+</script>
+<style>
+	.selector-mes { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-bg-elevated); width: fit-content; max-width: 100%; }
+	label { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; font-weight: 550; font-size: .8rem; padding-inline: 6px; cursor: pointer; }
+	label span { text-transform: capitalize; }
+	input[type='month'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+	label:focus-within { outline: 2px solid var(--color-accent); border-radius: 7px; outline-offset: 2px; }
+</style>

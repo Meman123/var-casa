@@ -2,44 +2,20 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import FormularioGasto from '../../components/FormularioGasto.astro';
 import ErrorBanner from '../../components/ErrorBanner.astro';
-import { crearClienteApi, ApiError } from '../../lib/api';
-import { mesReferenciaActual } from '../../lib/format';
+import { conServicios } from '../../lib/db';
+import { errorPublico } from '../../lib/errors';
 import type { Categoria } from '../../lib/types';
-import { env } from 'cloudflare:workers';
-
-export const prerender = false;
-
-let categorias: Categoria[] = [];
-let error: string | null = null;
-let mesCerrado = false;
-
-if (!env.N8N_BASE_URL) {
-	error = 'La app no esta configurada correctamente (falta N8N_BASE_URL).';
-} else {
-	try {
-		const api = crearClienteApi(env.N8N_BASE_URL);
-		const mesActual = mesReferenciaActual();
-		const [categoriasRes, meses] = await Promise.all([api.obtenerCategorias(), api.obtenerMeses()]);
-		categorias = categoriasRes;
-		mesCerrado = meses.find((m) => m.mes_referencia === mesActual)?.estado === 'cerrado';
-		if (mesCerrado) {
-			error = 'Este mes ya está cerrado. No puedes editar sus gastos.';
-		}
-	} catch (e) {
-		error = e instanceof ApiError ? e.message : 'No se pudieron cargar las categorías.';
-	}
-}
+import Icono from '../../components/Icono.astro';
+import { rutaRegreso } from '../../lib/ui';
+const volver=rutaRegreso(Astro.url.searchParams.get('volver'));
+let categorias: Categoria[] = [], error;
+try { categorias = await conServicios(api => api.categorias(true)); }
+catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
 ---
-
-<BaseLayout titulo="Agregar gasto">
-	<div class="contenedor contenedor-angosto">
-		<h1>Agregar gasto</h1>
-		{error && <ErrorBanner mensaje={error} />}
-		{!error && !mesCerrado && categorias.length === 0 && (
-			<p class="texto-muted">
-				No hay categorías activas todavía. Crea una en <a href="/configuracion">Configuración</a>.
-			</p>
-		)}
-		{!error && !mesCerrado && categorias.length > 0 && <FormularioGasto categorias={categorias} />}
-	</div>
-</BaseLayout>
+<BaseLayout titulo="Nuevo gasto" ocultarAgregar><div class="contenedor contenedor-angosto">
+	<a class="volver" href={volver}><Icono nombre="izquierda" tamano={17} />Volver</a>
+	<div class="pagina-cabecera"><div><p class="sobre-titulo">Para lo de los dos</p><h1>Nuevo gasto</h1></div><span class="paso-unico">Sin vueltas.</span></div>
+	{error && <ErrorBanner mensaje={error} />}
+	{!error && (categorias.length ? <FormularioGasto categorias={categorias} /> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="vacio" tamano={28} /></span><h2>Primero, una categoría</h2><p>Crea una categoría para organizar su primer gasto.</p><a class="boton boton-primario" href="/configuracion#nueva-categoria">Crear categoría</a></div>)}
+</div></BaseLayout>
+<style>.paso-unico { color: var(--color-text-muted); font-size: .75rem; }</style>

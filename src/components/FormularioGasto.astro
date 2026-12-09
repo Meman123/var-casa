@@ -1,311 +1,150 @@
 ---
+import Icono from './Icono.astro';
 import IconoCategoria from './IconoCategoria.astro';
-import { fechaHoy, normalizarFecha } from '../lib/format';
+import { fechaHoy } from '../lib/format';
+import { rutaRegreso } from '../lib/ui';
 import type { Categoria, Gasto } from '../lib/types';
-
-interface Props {
-	categorias: Categoria[];
-	gasto?: Gasto;
-	/** Mes (YYYY-MM) del histórico desde el que se llegó a este formulario.
-	 * Si viene definido, al guardar/eliminar/cancelar se vuelve a ese mes
-	 * en vez del inicio. */
-	mes?: string;
-}
-
+interface Props { categorias: Categoria[]; gasto?: Gasto; mes?: string; }
 const { categorias, gasto, mes } = Astro.props;
-const esEdicion = Boolean(gasto);
-
-const valores = {
-	categoria_id: gasto?.categoria_id ?? categorias[0]?.id ?? '',
-	descripcion: gasto?.descripcion ?? '',
-	monto: gasto?.monto ?? '',
-	fecha: normalizarFecha(gasto?.fecha) || fechaHoy(),
-	pagado_por: gasto?.pagado_por ?? 'meman',
-	split_meman: gasto?.split_meman ?? 50,
-};
+const split = gasto?.split_meman ?? '50.00';
+const tipoReparto = Number(split) === 50 ? 'mitad' : Number(split) === 100 ? 'meman' : Number(split) === 0 ? 'paya' : 'custom';
+const volver = rutaRegreso(Astro.url.searchParams.get('volver'), gasto ? `/movimientos?mes=${mes ?? gasto.fecha.slice(0,7)}` : '/');
+const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categorias[0];
 ---
-
-<form id="form-gasto" data-modo={esEdicion ? 'editar' : 'crear'} data-id={gasto?.id ?? ''} data-mes={mes ?? ''}>
-	<div class="campo">
-		<label for="categoria_id">Categoría</label>
-		<div class="selector-categoria">
-			<span id="preview-icono">
-				{
-					categorias.length > 0 && (
-						<IconoCategoria
-							icono={categorias.find((c) => c.id === valores.categoria_id)?.icono ?? 'tag'}
-							color={categorias.find((c) => c.id === valores.categoria_id)?.color ?? '#0f9d71'}
-						/>
-					)
-				}
-			</span>
-			<select id="categoria_id" name="categoria_id" required>
-				{categorias.map((c) => (
-					<option value={c.id} data-icono={c.icono} data-color={c.color} selected={c.id === valores.categoria_id}>
-						{c.nombre}
-					</option>
-				))}
-			</select>
-		</div>
-	</div>
-
-	<div class="campo">
-		<label for="descripcion">Descripción</label>
-		<input
-			id="descripcion"
-			name="descripcion"
-			type="text"
-			required
-			maxlength="120"
-			placeholder="Ej: Mercado de la semana"
-			value={valores.descripcion}
-		/>
-	</div>
-
-	<div class="fila">
-		<div class="campo">
-			<label for="monto">Monto (COP)</label>
-			<input id="monto" name="monto" type="number" inputmode="numeric" min="1" step="1" required value={valores.monto} />
-		</div>
-		<div class="campo">
-			<label for="fecha">Fecha</label>
-			<input id="fecha" name="fecha" type="date" required value={valores.fecha} />
-		</div>
-	</div>
-
-	<div class="campo">
-		<label for="pagado_por">¿Quién pagó?</label>
-		<select id="pagado_por" name="pagado_por" required>
-			<option value="meman" selected={valores.pagado_por === 'meman'}>Meman</option>
-			<option value="paya" selected={valores.pagado_por === 'paya'}>Paya</option>
-			<option value="conjunto" selected={valores.pagado_por === 'conjunto'}>Conjunto</option>
-		</select>
-	</div>
-
-	<div class="campo">
-		<label for="split_meman">
-			División: <span id="etiqueta-split">Meman {valores.split_meman}% · Paya {100 - Number(valores.split_meman)}%</span>
-		</label>
-		<input
-			id="split_meman"
-			name="split_meman"
-			type="range"
-			min="0"
-			max="100"
-			step="5"
-			value={valores.split_meman}
-		/>
-	</div>
-
-	<p id="mensaje-error-gasto" class="mensaje-error" hidden></p>
-
-	<div class="acciones">
-		<button type="submit" id="boton-guardar" class="boton boton-primario">
-			{esEdicion ? 'Guardar cambios' : 'Agregar gasto'}
-		</button>
-		{
-			esEdicion && (
-				<button type="button" id="boton-eliminar" class="boton boton-peligro">
-					Eliminar
-				</button>
-			)
-		}
-		<button type="button" id="boton-cancelar" class="boton boton-secundario">
-			Cancelar
-		</button>
-	</div>
+<form id="form-gasto" class="form-stack" method="post" action="/api/gastos" data-id={gasto?.id ?? ''} data-volver={volver}>
+	<div class="monto-principal"><label for="monto">¿Cuánto fue?</label><div class="entrada-monto"><span aria-hidden="true">$</span><input id="monto" name="monto" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required placeholder="0" value={gasto?.monto ?? ''} autocomplete="off" aria-describedby="moneda" /><span id="moneda">COP</span></div></div>
+	<div class="campo"><label for="descripcion">¿En qué lo gastaron?</label><input id="descripcion" name="descripcion" required maxlength="255" placeholder="Mercado, almuerzo, servicios…" value={gasto?.descripcion ?? ''} autocomplete="off" /></div>
+	<div class="campo"><label for="categoria_id">Categoría</label><div class="categoria-input"><span id="categoria-icono" aria-hidden="true">{categoria && <IconoCategoria icono={categoria.icono} color={categoria.color} />}</span><select id="categoria_id" name="categoria_id" required>{categorias.map(c => <option value={c.id} data-icono={c.icono} data-color={c.color} selected={c.id === categoria?.id}>{c.nombre}{!c.activa ? ' (inactiva)' : ''}</option>)}</select></div></div>
+	<fieldset><legend>¿Quién pagó?</legend><div class="opciones-pagador">
+		{[{ id:'meman', nombre:'Meman', inicial:'M' }, { id:'paya', nombre:'Paula', inicial:'P' }, { id:'conjunto', nombre:'Ambos', inicial:'M+P' }].map(p => <label class:list={['opcion-pagador', p.id]}><input type="radio" name="pagado_por" value={p.id} checked={(gasto?.pagado_por ?? 'meman') === p.id} required /><span class="avatar-pagador">{p.inicial}</span><span>{p.nombre}</span></label>)}
+	</div><p id="ayuda-ambos" class="ayuda ayuda-ambos" hidden={gasto?.pagado_por !== 'conjunto'}>Ambos significa que cada uno desembolsó el 50% del monto.</p></fieldset>
+	<fieldset><legend>¿Cómo lo reparten?</legend><input name="split_meman" type="hidden" value={split} /><div class="opciones-reparto">
+		{[{ id:'mitad', nombre:'50 / 50' }, { id:'meman', nombre:'100% Meman' }, { id:'paya', nombre:'100% Paula' }, { id:'custom', nombre:'Personalizado' }].map(p => <label class="opcion-reparto"><input type="radio" name="reparto" value={p.id} checked={tipoReparto === p.id} /><span>{p.nombre}</span></label>)}
+	</div><div id="reparto-custom" class="fila" hidden={tipoReparto !== 'custom'}>
+		<label class="campo" for="porcentaje-meman">Meman (%)<input id="porcentaje-meman" type="number" inputmode="decimal" min="0" max="100" step="0.01" value={split} disabled={tipoReparto !== 'custom'} required /></label>
+		<label class="campo" for="porcentaje-paula">Paula (%)<input id="porcentaje-paula" type="number" inputmode="decimal" min="0" max="100" step="0.01" value={gasto?.split_paya ?? '50.00'} disabled={tipoReparto !== 'custom'} required /></label>
+	</div><div class="preview-reparto" aria-live="polite" aria-atomic="true"><div><span class="etiqueta-persona meman"><span class="punto-persona"></span>Meman asume</span><strong id="asume-meman" class="numero">—</strong></div><div><span class="etiqueta-persona paula"><span class="punto-persona"></span>Paula asume</span><strong id="asume-paula" class="numero">—</strong></div></div></fieldset>
+	<details class="opciones-fecha" open={Boolean(gasto)}><summary><span><Icono nombre="calendario" tamano={17} />Fecha <span id="fecha-resumen">{gasto?.fecha ?? 'Hoy'}</span></span><span class="cambiar-fecha">Cambiar</span></summary><div class="campo"><label for="fecha">Fecha del gasto</label><input id="fecha" name="fecha" type="date" required value={gasto?.fecha ?? fechaHoy()} /></div></details>
+	<p id="error-gasto" class="mensaje-error" role="alert" tabindex="-1" hidden></p>
+	<div class="form-acciones"><div class="barra-guardar"><button type="submit" id="guardar-gasto" class="boton boton-primario"><Icono nombre="check" tamano={18} /><span>{gasto ? 'Guardar cambios' : 'Guardar gasto'}</span></button></div><a class="boton boton-texto" href={volver}>Cancelar</a>{gasto && <button type="button" id="eliminar-gasto" class="boton boton-peligro"><Icono nombre="eliminar" tamano={17} />Eliminar gasto</button>}</div>
 </form>
-
 <script>
+	import { alCargar, solicitar, ocupado, mostrarError, volverConExito } from '../lib/client';
+	import { centavos, decimal, calcularTotales } from '../lib/finance';
+	import { formatearMonto, fechaHoy } from '../lib/format';
 	import { svgIcono } from '../lib/iconos';
-
-	const formulario = document.getElementById('form-gasto') as HTMLFormElement;
-	const selectCategoria = document.getElementById('categoria_id') as HTMLSelectElement;
-	const previewIcono = document.getElementById('preview-icono') as HTMLSpanElement;
-	const rangoSplit = document.getElementById('split_meman') as HTMLInputElement;
-	const etiquetaSplit = document.getElementById('etiqueta-split') as HTMLSpanElement;
-	const botonGuardar = document.getElementById('boton-guardar') as HTMLButtonElement;
-	const botonEliminar = document.getElementById('boton-eliminar') as HTMLButtonElement | null;
-	const botonCancelar = document.getElementById('boton-cancelar') as HTMLButtonElement;
-	const mensajeError = document.getElementById('mensaje-error-gasto') as HTMLParagraphElement;
-
-	// Si el formulario se abrió desde el histórico de un mes (?mes=YYYY-MM),
-	// volvemos ahí en vez de al inicio al guardar, eliminar o cancelar.
-	const mesOrigen = formulario.dataset.mes;
-	function urlDestino(query: string) {
-		return mesOrigen ? `/historico/${mesOrigen}?gasto=${query}` : `/?gasto=${query}`;
-	}
-
-	function actualizarPreviewCategoria() {
-		const opcion = selectCategoria.selectedOptions[0];
-		if (!opcion) return;
-		const icono = opcion.dataset.icono ?? 'tag';
-		const color = opcion.dataset.color ?? '#0f9d71';
-		previewIcono.innerHTML = `<span class="burbuja-preview" style="background:color-mix(in srgb, ${color} 22%, transparent);color:${color};">${svgIcono(icono)}</span>`;
-	}
-
-	function actualizarEtiquetaSplit() {
-		const meman = Number(rangoSplit.value);
-		etiquetaSplit.textContent = `Meman ${meman}% · Paya ${100 - meman}%`;
-	}
-
-	selectCategoria.addEventListener('change', actualizarPreviewCategoria);
-	rangoSplit.addEventListener('input', actualizarEtiquetaSplit);
-
-	function mostrarError(mensaje: string) {
-		mensajeError.textContent = mensaje;
-		mensajeError.hidden = false;
-	}
-
-	formulario.addEventListener('submit', async (evento) => {
-		evento.preventDefault();
-		mensajeError.hidden = true;
-		botonGuardar.disabled = true;
-		const textoOriginal = botonGuardar.textContent;
-		botonGuardar.textContent = 'Guardando…';
-
-		const datos = new FormData(formulario);
-		const splitMeman = Number(datos.get('split_meman'));
-		const cuerpo = {
-			categoria_id: Number(datos.get('categoria_id')),
-			descripcion: String(datos.get('descripcion')),
-			monto: Number(datos.get('monto')),
-			fecha: String(datos.get('fecha')),
-			pagado_por: String(datos.get('pagado_por')),
-			split_meman: splitMeman,
-			split_paya: 100 - splitMeman,
-			mes_referencia: String(datos.get('fecha')).slice(0, 7),
-		};
-
-		const modo = formulario.dataset.modo;
-		const id = formulario.dataset.id;
-
-		try {
-			const respuesta = await fetch('/api/gastos', {
-				method: modo === 'editar' ? 'PUT' : 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(modo === 'editar' ? { id: Number(id), ...cuerpo } : cuerpo),
-			});
-			const json = await respuesta.json().catch(() => ({}));
-			if (!respuesta.ok) {
-				throw new Error(json.error ?? 'No se pudo guardar el gasto.');
-			}
-			// Micro-confirmación antes de volver al inicio.
-			botonGuardar.textContent = 'Guardado ✓';
-			botonGuardar.classList.add('boton-exito');
-			setTimeout(() => {
-				window.location.href = urlDestino('ok');
-			}, 450);
-		} catch (error) {
-			mostrarError(error instanceof Error ? error.message : 'Error inesperado.');
-			botonGuardar.disabled = false;
-			botonGuardar.textContent = textoOriginal;
+	import type { Gasto, PagadoPor } from '../lib/types';
+	alCargar<HTMLFormElement>('#form-gasto', form => {
+		const monto = form.elements.namedItem('monto') as HTMLInputElement;
+		const split = form.elements.namedItem('split_meman') as HTMLInputElement;
+		const meman = form.querySelector<HTMLInputElement>('#porcentaje-meman')!;
+		const paula = form.querySelector<HTMLInputElement>('#porcentaje-paula')!;
+		const fecha = form.elements.namedItem('fecha') as HTMLInputElement;
+		const custom = form.querySelector<HTMLElement>('#reparto-custom')!;
+		const error = form.querySelector<HTMLElement>('#error-gasto')!;
+		const guardar = form.querySelector<HTMLButtonElement>('#guardar-gasto')!;
+		let enviando = false;
+		if (!form.dataset.id) {
+			// Refresca el valor SSR al abrir una vista prefetched cerca de medianoche.
+			fecha.value = fechaHoy();
+			try { const ultimo = localStorage.getItem('varcasa:pagador'); if (['meman','paya','conjunto'].includes(ultimo ?? '')) form.querySelector<HTMLInputElement>(`input[name="pagado_por"][value="${ultimo}"]`)!.checked = true; } catch {}
 		}
-	});
-
-	botonEliminar?.addEventListener('click', async () => {
-		if (!confirm('¿Eliminar este gasto? Esta acción no se puede deshacer.')) return;
-		const id = formulario.dataset.id;
-		botonEliminar.disabled = true;
-		try {
-			const respuesta = await fetch(`/api/gastos?id=${id}`, { method: 'DELETE' });
-			if (!respuesta.ok) {
-				const json = await respuesta.json().catch(() => ({}));
-				throw new Error(json.error ?? 'No se pudo eliminar el gasto.');
-			}
-			window.location.href = urlDestino('eliminado');
-		} catch (error) {
-			mostrarError(error instanceof Error ? error.message : 'Error inesperado.');
-			botonEliminar.disabled = false;
+		function actualizarPreview() {
+			const pagado = (new FormData(form).get('pagado_por') ?? 'meman') as PagadoPor;
+			form.querySelector<HTMLElement>('#ayuda-ambos')!.hidden = pagado !== 'conjunto';
+			let asumem = '—', asumep = '—';
+			try {
+				if (monto.value && monto.validity.valid && split.value) {
+					const totales = calcularTotales([{ monto: monto.value, pagado_por: pagado, split_meman: split.value }]);
+					asumem = formatearMonto(totales.responsabilidad_meman); asumep = formatearMonto(totales.responsabilidad_paya);
+				}
+			} catch {}
+			form.querySelector('#asume-meman')!.textContent = asumem; form.querySelector('#asume-paula')!.textContent = asumep;
+			form.querySelector('#fecha-resumen')!.textContent = fecha.value === fechaHoy() ? 'Hoy' : fecha.value || 'Elegir fecha';
 		}
-	});
-
-	botonCancelar.addEventListener('click', () => {
-		// Si sabemos a qué mes volver, vamos directo ahí; si no, simplemente
-		// retrocedemos en el historial (o al inicio si no hay historial previo).
-		if (mesOrigen) {
-			window.location.href = `/historico/${mesOrigen}`;
-		} else if (window.history.length > 1) {
-			window.history.back();
-		} else {
-			window.location.href = '/';
-		}
+		form.querySelectorAll<HTMLInputElement>('input[name="reparto"]').forEach(radio => radio.addEventListener('change', () => {
+			const personalizado = radio.value === 'custom';
+			custom.hidden = !personalizado; meman.disabled = !personalizado; paula.disabled = !personalizado;
+			if (!personalizado) { split.value = radio.value === 'mitad' ? '50.00' : radio.value === 'meman' ? '100.00' : '0.00'; meman.value = split.value; paula.value = decimal(10000n - centavos(split.value)); }
+			actualizarPreview(); if (personalizado) meman.focus();
+		}));
+		for (const campo of [meman,paula]) campo.addEventListener('input', () => {
+			if (campo.value && campo.validity.valid) {
+				const complemento = decimal(10000n - centavos(campo.value));
+				if (campo === meman) { split.value = campo.value; paula.value = complemento; } else { meman.value = complemento; split.value = complemento; }
+			} else split.value = '';
+			actualizarPreview();
+		});
+		const categoria = form.elements.namedItem('categoria_id') as HTMLSelectElement;
+		categoria.addEventListener('change', () => {
+			const opcion = categoria.selectedOptions[0], icono = form.querySelector<HTMLElement>('#categoria-icono')!;
+			icono.innerHTML = svgIcono(opcion.dataset.icono ?? 'tag'); icono.style.color = opcion.dataset.color ?? ''; icono.classList.add('preview-icono');
+		});
+		form.addEventListener('input', actualizarPreview);
+		form.addEventListener('change', actualizarPreview);
+		form.querySelectorAll<HTMLInputElement>('input[name="pagado_por"]').forEach(radio => radio.addEventListener('change', () => {
+			try { localStorage.setItem('varcasa:pagador',radio.value); } catch {}
+		}));
+		form.addEventListener('invalid', () => {
+			if (!fecha.validity.valid) form.querySelector<HTMLDetailsElement>('.opciones-fecha')!.open=true;
+		},true);
+		form.addEventListener('submit', async evento => {
+			evento.preventDefault(); if (enviando || !form.reportValidity()) return;
+			if (!split.value) { mostrarError(error, new Error('Revisa los porcentajes de la distribución.')); return; }
+			const data = new FormData(form);
+			const cuerpo = { categoria_id: Number(data.get('categoria_id')), descripcion: String(data.get('descripcion')), monto: monto.value, fecha: fecha.value, pagado_por: String(data.get('pagado_por')), split_meman: decimal(centavos(split.value)), split_paya: decimal(10000n-centavos(split.value)), ...(form.dataset.id ? { id: Number(form.dataset.id) } : {}) };
+			enviando = true; ocupado(form,true); error.hidden = true; guardar.querySelector('span')!.textContent = 'Guardando…';
+			try {
+				await solicitar<Gasto>('/api/gastos', form.dataset.id ? 'PUT' : 'POST', cuerpo);
+				try { localStorage.setItem('varcasa:pagador', cuerpo.pagado_por); } catch {}
+				guardar.querySelector('span')!.textContent = 'Guardado';
+				if (form.isConnected) await volverConExito(form.dataset.volver ?? '/', form.dataset.id ? 'Cambios guardados' : 'Gasto registrado');
+			} catch (e) { mostrarError(error,e); enviando = false; ocupado(form,false); guardar.querySelector('span')!.textContent = form.dataset.id ? 'Guardar cambios' : 'Guardar gasto'; }
+		});
+		form.querySelector('#eliminar-gasto')?.addEventListener('click', async () => {
+			if (enviando || !confirm('¿Eliminar este gasto? El saldo y el resumen se actualizarán. Esta acción no se puede deshacer.')) return;
+			enviando = true; ocupado(form,true); error.hidden = true;
+			try { await solicitar(`/api/gastos?id=${form.dataset.id}`,'DELETE'); if (form.isConnected) await volverConExito(form.dataset.volver ?? '/movimientos','Gasto eliminado'); }
+			catch (e) { mostrarError(error,e); enviando = false; ocupado(form,false); }
+		});
+		actualizarPreview();
 	});
 </script>
-
 <style>
-	.campo {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		margin-bottom: var(--espacio-4);
-	}
-
-	.fila {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: var(--espacio-3);
-	}
-
-	label {
-		font-size: 0.8rem;
-		font-weight: 600;
-		color: var(--color-text-muted);
-	}
-
-	input,
-	select {
-		background: var(--color-bg-elevated-2);
-		border: 1px solid var(--color-border);
-		border-radius: var(--radio-chico);
-		padding: 12px 14px;
-		width: 100%;
-	}
-
-	input[type='range'] {
-		padding: 0;
-		accent-color: var(--color-accent);
-	}
-
-	.selector-categoria {
-		display: flex;
-		align-items: center;
-		gap: var(--espacio-3);
-	}
-
-	/* El preview se re-inyecta via innerHTML, por eso es :global. */
-	.selector-categoria :global(.burbuja-preview) {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 40px;
-		height: 40px;
-		border-radius: 999px;
-		flex-shrink: 0;
-	}
-
-	.selector-categoria :global(.burbuja-preview svg) {
-		width: 22px;
-		height: 22px;
-	}
-
-	:global(.boton-exito) {
-		background: var(--color-accent) !important;
-		opacity: 1 !important;
-	}
-
-	.selector-categoria select {
-		flex: 1;
-	}
-
-	.mensaje-error {
-		color: var(--color-danger);
-		font-size: 0.85rem;
-	}
-
-	.acciones {
-		display: flex;
-		flex-direction: column;
-		gap: var(--espacio-2);
-	}
+	.monto-principal { padding: 8px 0 24px; border-bottom: 1px solid var(--color-border); }
+	.monto-principal > label { color: var(--color-text-muted); }
+	.entrada-monto { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; }
+	.entrada-monto > span:first-child { font-size: 1.8rem; color: var(--color-text-muted); }
+	.entrada-monto input { border: 0; background: transparent; border-radius: 0; font-size: clamp(2rem,10vw,3.25rem); font-weight: 600; letter-spacing: -.06em; padding: 0; min-height: 64px; font-variant-numeric: tabular-nums; appearance: textfield; }
+	.entrada-monto input::-webkit-inner-spin-button { appearance: none; }
+	.entrada-monto #moneda { font-size: .7rem; color: var(--color-text-muted); font-weight: 550; }
+	.categoria-input { display: flex; align-items: center; gap: 10px; }
+	.categoria-input select { flex: 1; }
+	.categoria-input #categoria-icono { display: inline-flex; width: 40px; height: 40px; flex: none; }
+	:global(.preview-icono svg) { width: 24px; height: 24px; margin: auto; }
+	.opciones-pagador { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+	.opcion-pagador { position: relative; display: flex; justify-content: center; gap: 8px; align-items: center; min-height: 56px; border: 1px solid var(--color-border); background: var(--color-bg-elevated); border-radius: 12px; cursor: pointer; font-size: .78rem; }
+	.opcion-pagador input, .opcion-reparto input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+	.opcion-pagador:has(input:checked) { border-color: var(--color-accent); background: var(--color-meman-soft); color: var(--color-meman); }
+	.opcion-pagador.paya:has(input:checked) { border-color: var(--color-paula); background: var(--color-paula-soft); color: var(--color-paula); }
+	.opcion-pagador:has(input:focus-visible), .opcion-reparto:has(input:focus-visible) { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+	.avatar-pagador { font-size: .6rem; font-weight: 650; border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; background: var(--color-bg-elevated-2); }
+	.ayuda-ambos { margin-top: 10px; }
+	.opciones-reparto { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+	.opcion-reparto { position: relative; cursor: pointer; }
+	.opcion-reparto > span { display: flex; min-height: 44px; align-items: center; justify-content: center; padding: 8px; border: 1px solid var(--color-border); border-radius: 10px; font-size: .72rem; background: var(--color-bg-elevated); }
+	.opcion-reparto:has(input:checked) > span { color: var(--color-accent); background: var(--color-soft); border-color: var(--color-accent); }
+	#reparto-custom { margin-top: 14px; }
+	.preview-reparto { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; background: var(--color-bg-elevated-2); border-radius: 14px; padding: 16px; margin-top: 14px; }
+	.preview-reparto strong { display: block; font-size: .95rem; margin-top: 6px; font-weight: 600; overflow-wrap: anywhere; }
+	.preview-reparto .etiqueta-persona { font-size: .68rem; }
+	.opciones-fecha { border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+	.opciones-fecha summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 56px; cursor: pointer; font-size: .8rem; list-style: none; }
+	.opciones-fecha summary::-webkit-details-marker { display: none; }
+	.opciones-fecha summary > span:first-child { display: flex; align-items: center; gap: 8px; }
+	#fecha-resumen { color: var(--color-text-muted); font-size: .75rem; }
+	.cambiar-fecha { color: var(--color-accent); font-size: .75rem; }
+	.opciones-fecha .campo { padding-bottom: 16px; }
+	@media (min-width: 500px) { .opciones-reparto { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+	@media (max-width: 359px) { .opcion-pagador { gap: 5px; font-size: .7rem; } .avatar-pagador { width: 20px; height: 20px; } }
 </style>

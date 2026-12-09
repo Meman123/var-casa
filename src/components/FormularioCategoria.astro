@@ -1,0 +1,58 @@
+---
+import Icono from './Icono.astro';
+import { NOMBRES_ICONOS, ETIQUETAS_ICONOS, svgIcono } from '../lib/iconos';
+import type { Categoria } from '../lib/types';
+const { categoria } = Astro.props as { categoria?: Categoria };
+const prefijo = `categoria-${categoria?.id ?? 'nueva'}`;
+const color = /^#[\da-f]{6}$/i.test(categoria?.color ?? '') ? categoria!.color : '#256d50';
+const colores = ['#256d50','#476cad','#a0533d','#8a6598','#9b7324','#48817c','#7b7564'];
+---
+<form class="form-categoria form-stack" method="post" action="/api/categorias" data-id={categoria?.id ?? ''}>
+	<div class="campo"><label for={`${prefijo}-nombre`}>Nombre de la categoría</label><input id={`${prefijo}-nombre`} name="nombre" required maxlength="100" value={categoria?.nombre ?? ''} placeholder="Por ejemplo: mercado" /></div>
+	<fieldset><legend>Elige un icono</legend><div class="iconos-categoria">{[...new Set([...NOMBRES_ICONOS,categoria?.icono ?? 'tag'])].map(n => <label title={ETIQUETAS_ICONOS[n] ?? n}><input type="radio" name="icono" value={n} checked={n === (categoria?.icono ?? 'tag')} required /><span class="muestra-icono" set:html={svgIcono(n)} /><span class="visualmente-oculto">{ETIQUETAS_ICONOS[n] ?? n}</span></label>)}</div></fieldset>
+	<fieldset><legend>Color</legend><div class="colores-categoria">{colores.map(c => <button type="button" class="color-opcion" data-color={c} style={{'--muestra':c}} aria-label={`Elegir color ${c}`} aria-pressed={color.toLowerCase()===c}><span></span></button>)}<label class="color-personalizado" title="Color personalizado"><input name="color" type="color" value={color} aria-label="Elegir un color personalizado" /><Icono nombre="mas" tamano={17} /></label></div></fieldset>
+	{categoria && <label class="activa"><input name="activa" type="checkbox" checked={categoria.activa} /><span>Categoría activa<small>Disponible para registrar nuevos gastos.</small></span></label>}
+	<p class="mensaje-error" role="alert" tabindex="-1" hidden></p>
+	<div class="acciones-categoria"><button class="boton boton-primario guardar-categoria" type="submit"><span>{categoria ? 'Guardar cambios' : 'Crear categoría'}</span></button>{categoria?.activa && <button class="boton boton-texto desactivar-categoria" type="button">Desactivar</button>}</div>
+</form>
+<script>
+	import { alCargar, solicitar, ocupado, mostrarError, volverConExito } from '../lib/client';
+	alCargar<HTMLFormElement>('.form-categoria',form => {
+		const color = form.elements.namedItem('color') as HTMLInputElement, error = form.querySelector<HTMLElement>('[role="alert"]')!;
+		const guardar = form.querySelector<HTMLButtonElement>('.guardar-categoria')!;
+		let enviando = false;
+		function actualizarColor() { form.querySelectorAll<HTMLButtonElement>('[data-color]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.color===color.value.toLowerCase()))); }
+		form.querySelectorAll<HTMLButtonElement>('[data-color]').forEach(b => b.addEventListener('click',() => { color.value=b.dataset.color!; actualizarColor(); }));
+		color.addEventListener('input',actualizarColor);
+		async function guardarCategoria(desactivar: boolean) {
+			if (enviando || (!desactivar && !form.reportValidity())) return;
+			const data = new FormData(form), id = form.dataset.id;
+			const cuerpo = { nombre: data.get('nombre'), icono: data.get('icono'), color: data.get('color'), activa: id ? data.has('activa') : true, ...(id ? {id:Number(id)} : {}) };
+			enviando=true; ocupado(form,true); error.hidden=true; guardar.querySelector('span')!.textContent=desactivar ? 'Desactivando…' : 'Guardando…';
+			try { await solicitar(desactivar ? `/api/categorias?id=${id}` : '/api/categorias',desactivar ? 'DELETE' : id ? 'PUT' : 'POST',desactivar ? undefined : cuerpo); guardar.querySelector('span')!.textContent='Guardado'; if (form.isConnected) await volverConExito('/configuracion',desactivar ? 'Categoría desactivada' : id ? 'Categoría actualizada' : 'Categoría creada'); }
+			catch (e) { mostrarError(error,e); enviando=false; ocupado(form,false); guardar.querySelector('span')!.textContent=id ? 'Guardar cambios' : 'Crear categoría'; }
+		}
+		form.addEventListener('submit',e => { e.preventDefault(); void guardarCategoria(false); });
+		form.querySelector('.desactivar-categoria')?.addEventListener('click',() => { if (!enviando && confirm('¿Desactivar esta categoría? Sus gastos anteriores se conservarán.')) void guardarCategoria(true); });
+	});
+</script>
+<style>
+	.form-categoria { padding-top: 24px; }
+	.iconos-categoria { display: grid; grid-template-columns: repeat(auto-fill,minmax(44px,1fr)); gap: 8px; }
+	.iconos-categoria label { position: relative; cursor: pointer; }
+	.iconos-categoria input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+	.muestra-icono { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--color-border); border-radius: 10px; color: var(--color-text-muted); background: var(--color-bg-elevated); }
+	.muestra-icono :global(svg) { width: 21px; height: 21px; }
+	.iconos-categoria input:checked + .muestra-icono { background: var(--color-soft); color: var(--color-accent); border-color: var(--color-accent); }
+	.iconos-categoria input:focus-visible + .muestra-icono { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+	.colores-categoria { display: flex; flex-wrap: wrap; gap: 5px; }
+	.color-opcion { display: grid; place-items: center; width: 44px; height: 44px; padding: 5px; border: 1px solid transparent; border-radius: 50%; background: transparent; }
+	.color-opcion > span { display: block; width: 30px; height: 30px; background: var(--muestra); border-radius: 50%; }
+	.color-opcion[aria-pressed='true'] { border-color: var(--muestra); }
+	.color-personalizado { position: relative; width: 44px; height: 44px; display: grid; place-items: center; background: var(--color-bg-elevated-2); border-radius: 50%; cursor: pointer; }
+	.color-personalizado input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; min-height: auto; }
+	.color-personalizado:focus-within { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+	.activa { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+	.activa small { display: block; color: var(--color-text-muted); font-size: .7rem; font-weight: 400; margin-top: 3px; }
+	.acciones-categoria { display: flex; flex-wrap: wrap; gap: 10px; }
+</style>

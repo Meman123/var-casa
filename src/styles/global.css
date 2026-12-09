@@ -1,275 +1,107 @@
-/* Paleta y variables compartidas. Modo oscuro por defecto, modo claro via
-   data-theme="light" (toggle manual) o prefers-color-scheme como fallback. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700;750;800&display=swap');
 
 :root {
-	--color-accent: #0f9d71;
-	--color-accent-dim: #0c7a58;
-	--color-warning: #d9a441;
-	--color-danger: #d9534f;
-
-	--color-bg: #1c1917;
-	--color-bg-elevated: #262220;
-	--color-bg-elevated-2: #302b28;
-	--color-border: #3d3733;
-	--color-text: #f3ede7;
-	--color-text-muted: #a89e97;
-	--color-text-on-accent: #08150f;
-
-	/* Superficies glass: semitransparentes + blur, para tarjetas y nav
-	   estilo fintech/neobanco. Se combinan con --color-border (también
-	   suavizado) y requieren backdrop-filter en el elemento que las use. */
-	--color-glass: rgba(38, 34, 30, 0.6);
-	--color-glass-borde: rgba(255, 255, 255, 0.08);
-	--desenfoque-glass: blur(16px);
-
-	--radio: 14px;
-	--radio-chico: 8px;
-	/* Sombra amplia y suave, estilo Apple/Stripe: capa de contacto cercana
-	   + halo lejano y difuso, en vez de un solo bloque duro. */
-	--sombra: 0 2px 4px rgba(0, 0, 0, 0.12), 0 16px 40px -12px rgba(0, 0, 0, 0.35);
-	--sombra-suave: 0 1px 2px rgba(0, 0, 0, 0.08), 0 24px 48px -16px rgba(0, 0, 0, 0.28);
-
-	--espacio-1: 4px;
-	--espacio-2: 8px;
-	--espacio-3: 12px;
-	--espacio-4: 16px;
-	--espacio-5: 24px;
-	--espacio-6: 32px;
-
-	--fuente: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-
-	color-scheme: dark;
-}
-
-:root[data-theme='light'] {
-	--color-bg: #faf6f1;
-	--color-bg-elevated: #ffffff;
-	--color-bg-elevated-2: #f1ebe3;
-	--color-border: #e6ddd2;
-	--color-text: #2a2420;
-	--color-text-muted: #7a7069;
-	--color-text-on-accent: #f3fff9;
-
-	--color-glass: rgba(255, 255, 255, 0.6);
-	--color-glass-borde: rgba(20, 16, 12, 0.08);
-	--sombra: 0 2px 4px rgba(20, 16, 12, 0.05), 0 16px 40px -14px rgba(20, 16, 12, 0.18);
-	--sombra-suave: 0 1px 2px rgba(20, 16, 12, 0.04), 0 24px 48px -18px rgba(20, 16, 12, 0.14);
-
+	font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
 	color-scheme: light;
+	--color-bg: #f7f8f5;
+	--color-bg-elevated: #ffffff;
+	--color-bg-elevated-2: #f0f2ee;
+	--color-text: #24342c;
+	--color-text-muted: #647069;
+	--color-border: #dfe5dd;
+	--color-accent: #256d50;
+	--color-accent-dim: #19553d;
+	--color-text-on-accent: #ffffff;
+	--color-soft: #eaf2e9;
+	--color-meman: #226953;
+	--color-meman-soft: #e5f0e9;
+	--color-paula: #994f39;
+	--color-paula-soft: #f8e9e0;
+	--color-danger: #b43b3b;
+	--color-danger-soft: #fff0ef;
+	--radio: 20px;
+	--radio-chico: 12px;
+	--espacio-1: 4px; --espacio-2: 8px; --espacio-3: 12px;
+	--espacio-4: 16px; --espacio-5: 24px; --espacio-6: 32px;
 }
-
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme='dark']) {
-		--color-bg: #faf6f1;
-		--color-bg-elevated: #ffffff;
-		--color-bg-elevated-2: #f1ebe3;
-		--color-border: #e6ddd2;
-		--color-text: #2a2420;
-		--color-text-muted: #7a7069;
-		--color-text-on-accent: #f3fff9;
-
-		--color-glass: rgba(255, 255, 255, 0.6);
-		--color-glass-borde: rgba(20, 16, 12, 0.08);
-		--sombra: 0 2px 4px rgba(20, 16, 12, 0.05), 0 16px 40px -14px rgba(20, 16, 12, 0.18);
-		--sombra-suave: 0 1px 2px rgba(20, 16, 12, 0.04), 0 24px 48px -18px rgba(20, 16, 12, 0.14);
-
-		color-scheme: light;
-	}
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--color-bg: #151d19; --color-bg-elevated: #1d2822; --color-bg-elevated-2: #26332b;
+	--color-text: #edf2eb; --color-text-muted: #a6b4aa; --color-border: #35453a;
+	--color-accent: #a4d6b1; --color-accent-dim: #bce3c6; --color-text-on-accent: #173322;
+	--color-soft: #253a2a; --color-meman: #a4d6b1; --color-meman-soft: #2a3e30;
+	--color-paula: #f0b49c; --color-paula-soft: #41322b;
+	--color-danger: #ffa7a2; --color-danger-soft: #402826;
 }
-
-* {
-	box-sizing: border-box;
-}
-
-html,
-body {
-	margin: 0;
-	padding: 0;
-}
-
-body {
-	/* Base solida + dos brillos radiales sutiles (arriba-izquierda y
-	   abajo-derecha) en el color de acento. Sin esto el backdrop-filter
-	   de las tarjetas glass no tiene nada de color detras que desenfocar
-	   y el efecto pasa desapercibido. */
-	background:
-		radial-gradient(ellipse 900px 600px at 12% -10%, color-mix(in srgb, var(--color-accent) 22%, transparent), transparent 65%),
-		radial-gradient(ellipse 900px 700px at 90% 110%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 65%),
-		var(--color-bg);
-	color: var(--color-text);
-	font-family: var(--fuente);
-	font-size: 16px;
-	line-height: 1.45;
-	-webkit-font-smoothing: antialiased;
-	/* Cifras tabulares: los montos alinean bien en listas y tablas. */
-	font-variant-numeric: tabular-nums;
-	transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-/* Entrada suave del contenido: evita que la pagina "aparezca de golpe".
-   Se anima el contenedor de contenido, no el body completo, para no
-   afectar elementos fijos (nav inferior/lateral, overlays). */
-.contenido {
-	animation: fade-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes fade-in {
-	from {
-		opacity: 0;
-		transform: translateY(6px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.contenido {
-		animation: none;
-	}
-}
-
-h1,
-h2,
-h3,
-h4 {
-	margin: 0 0 var(--espacio-2);
-	font-weight: 700;
-	letter-spacing: -0.01em;
-}
-
-/* Jerarquía tipográfica consistente entre pantallas. */
-h1 {
-	font-size: 1.45rem;
-}
-
-h2 {
-	font-size: 1.05rem;
-}
-
-:focus-visible {
-	outline: 2px solid var(--color-accent);
-	outline-offset: 2px;
-}
-
-p {
-	margin: 0 0 var(--espacio-3);
-}
-
-a {
-	color: inherit;
-}
-
-button,
-input,
-select {
-	font-family: inherit;
-	font-size: inherit;
-	color: inherit;
-}
-
-button {
-	cursor: pointer;
-}
-
-.tarjeta {
-	background: var(--color-glass);
-	border: 1px solid var(--color-glass-borde);
-	border-radius: var(--radio);
-	padding: var(--espacio-4);
-	box-shadow: var(--sombra-suave);
-	backdrop-filter: var(--desenfoque-glass);
-	-webkit-backdrop-filter: var(--desenfoque-glass);
-}
-
-/* Fallback: si el navegador no soporta backdrop-filter, se pierde el
-   desenfoque pero la tarjeta recupera un fondo solido (evita transparencia
-   fea sobre el body). */
-@supports not (backdrop-filter: blur(1px)) {
-	.tarjeta {
-		background: var(--color-bg-elevated);
-	}
-}
-
-.boton {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: var(--espacio-2);
-	border: none;
-	border-radius: var(--radio-chico);
-	padding: 12px 20px;
-	font-weight: 600;
-	transition: transform 0.1s ease, opacity 0.15s ease;
-}
-
-.boton:active {
-	transform: scale(0.97);
-}
-
-.boton-primario {
-	background: var(--color-accent);
-	color: var(--color-text-on-accent);
-}
-
-.boton-primario:hover {
-	background: var(--color-accent-dim);
-}
-
-.boton-secundario {
-	background: var(--color-bg-elevated-2);
-	color: var(--color-text);
-	border: 1px solid var(--color-border);
-}
-
-.boton-secundario:hover {
-	border-color: var(--color-text-muted);
-}
-
-.boton-peligro {
-	background: transparent;
-	color: var(--color-danger);
-	border: 1px solid var(--color-danger);
-}
-
-.boton-peligro:hover {
-	background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-}
-
-.boton:disabled {
-	opacity: 0.6;
-	cursor: not-allowed;
-}
-
-.texto-muted {
-	color: var(--color-text-muted);
-}
-
-.contenedor {
-	max-width: 640px;
-	margin: 0 auto;
-	padding: var(--espacio-4);
-}
-
-@media (min-width: 900px) {
-	.contenedor {
-		max-width: 1080px;
-		padding: var(--espacio-4) var(--espacio-6) var(--espacio-6);
-	}
-
-	/* Para pantallas de formulario (login, agregar/editar gasto):
-	   en desktop no tiene sentido estirarlas a todo el ancho. */
-	.contenedor-angosto {
-		max-width: 560px;
-	}
-}
-
-.visualmente-oculto {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-}
+* { box-sizing: border-box; }
+html { min-width: 280px; scroll-behavior: smooth; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+body, button, input, select { font-family: inherit; }
+button, input, select { font-size: 1rem; color: inherit; }
+button, a, input, select { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .6; }
+a { color: var(--color-accent); text-underline-offset: 3px; }
+button, a { touch-action: manipulation; }
+svg { flex: none; }
+img, canvas { max-width: 100%; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -.035em; }
+h1 { font-size: clamp(1.75rem, 4vw, 2.4rem); font-weight: 650; }
+h2 { font-size: 1.15rem; font-weight: 650; }
+h3 { font-size: 1rem; font-weight: 600; }
+input, select { width: 100%; min-width: 0; min-height: 48px; border: 1px solid var(--color-border); border-radius: var(--radio-chico); background: var(--color-bg-elevated); padding: 11px 13px; }
+input::placeholder { color: var(--color-text-muted); opacity: .75; }
+input:focus, select:focus { border-color: var(--color-accent); }
+input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; min-height: auto; accent-color: var(--color-accent); }
+input[type='color'] { padding: 5px; cursor: pointer; }
+input[type='date'], input[type='month'] { max-width: 100%; }
+label { font-size: .85rem; font-weight: 550; }
+fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+legend { padding: 0; margin-bottom: 10px; font-size: .85rem; font-weight: 550; }
+:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 4px; }
+[hidden] { display: none !important; }
+.contenedor { max-width: 1180px; margin: 0 auto; padding: 28px 20px 40px; min-width: 0; }
+.contenedor-angosto { max-width: 620px; }
+.pagina-cabecera { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 28px; }
+.sobre-titulo { color: var(--color-text-muted); font-size: .7rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
+.bajada { color: var(--color-text-muted); font-size: .9rem; margin-top: 8px; max-width: 52ch; }
+.texto-muted { color: var(--color-text-muted); }
+.numero { font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+.tarjeta { background: var(--color-bg-elevated); border: 1px solid var(--color-border); border-radius: var(--radio); padding: 24px; }
+.boton { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 12px 20px; border: 1px solid transparent; border-radius: var(--radio-chico); font-weight: 600; font-size: .9rem; line-height: 1.3; text-decoration: none; transition: background .16s, transform .16s; }
+.boton:active { transform: scale(.98); }
+.boton-primario { background: var(--color-accent); color: var(--color-text-on-accent); }
+.boton-primario:hover { background: var(--color-accent-dim); }
+.boton-secundario { background: var(--color-bg-elevated); border-color: var(--color-border); color: var(--color-text); }
+.boton-secundario:hover { background: var(--color-bg-elevated-2); }
+.boton-peligro { background: var(--color-danger-soft); color: var(--color-danger); }
+.boton-texto { background: transparent; color: var(--color-text-muted); }
+.boton-icono { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; background: transparent; border: 1px solid transparent; border-radius: 50%; color: var(--color-text-muted); text-decoration: none; }
+.boton-icono:hover { background: var(--color-bg-elevated-2); color: var(--color-text); }
+.campo { display: grid; gap: 8px; min-width: 0; }
+.fila { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; }
+.form-stack { display: grid; gap: 22px; }
+.ayuda { color: var(--color-text-muted); font-size: .78rem; line-height: 1.55; }
+.mensaje-error { padding: 12px 14px; border-radius: var(--radio-chico); background: var(--color-danger-soft); color: var(--color-danger); font-size: .85rem; }
+.form-acciones { display: grid; gap: 10px; padding-top: 6px; }
+.barra-guardar > button { width: 100%; }
+.separador { border: 0; border-top: 1px solid var(--color-border); margin: 24px 0; }
+.seccion-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.enlace-suave { font-size: .82rem; font-weight: 550; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.etiqueta-persona { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: 550; color: var(--color-text-muted); }
+.punto-persona { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.meman { color: var(--color-meman); } .paula { color: var(--color-paula); }
+.volver { display: inline-flex; gap: 8px; align-items: center; color: var(--color-text-muted); font-size: .85rem; text-decoration: none; min-height: 44px; margin: -8px 0 14px; }
+.estado-vacio { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 38px 16px; gap: 12px; }
+.estado-vacio .vacio-icono { display: grid; place-items: center; width: 60px; height: 60px; background: var(--color-soft); color: var(--color-accent); border-radius: 20px; margin-bottom: 3px; }
+.estado-vacio h2, .estado-vacio h3 { font-size: 1.05rem; }
+.estado-vacio p { color: var(--color-text-muted); font-size: .85rem; max-width: 36ch; }
+.visualmente-oculto { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.carga-pagina { position: fixed; z-index: 100; inset: 0 0 auto; height: 3px; background: var(--color-accent); transform: scaleX(0); transform-origin: left; transition: transform .2s; }
+html[data-navegando] .carga-pagina { transform: scaleX(.85); }
+html[data-navegando] main { opacity: .65; transition: opacity .15s; }
+@media (min-width: 800px) { .contenedor { padding: 40px 36px 64px; } .contenedor-angosto { padding-top: 36px; } }
+@media (max-width: 359px) { .contenedor { padding-inline: 14px; } .tarjeta { padding: 18px; } .fila { gap: 10px; } }
+@media (max-width: 799px) { .barra-guardar { position: fixed; left: 0; right: 0; bottom: calc(71px + env(safe-area-inset-bottom)); z-index: 25; padding: 12px 20px 16px; border-top: 1px solid var(--color-border); background: var(--color-bg); } .barra-guardar > button { min-height: 52px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

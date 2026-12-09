@@ -1,13 +1,18 @@
-// Utilidades de formato compartidas (moneda COP, fechas, mes de referencia).
+// Moneda COP y fechas funcionales en America/Bogota.
 
 const formateadorMoneda = new Intl.NumberFormat('es-CO', {
 	style: 'currency',
 	currency: 'COP',
-	maximumFractionDigits: 0,
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
 });
 
-export function formatearMonto(monto: number): string {
-	return formateadorMoneda.format(monto);
+export function formatearMonto(monto: number | string): string {
+	const valor = typeof monto === 'number' ? monto.toFixed(2) : monto;
+	const [entero, fraccion = '00'] = valor.split('.');
+	const numero = BigInt(entero);
+	const base = numero === 0n && valor.startsWith('-') ? -0 : numero;
+	return formateadorMoneda.formatToParts(base).map(p => p.type === 'fraction' ? fraccion.padEnd(2, '0') : p.value).join('');
 }
 
 const NOMBRES_MES = [
@@ -34,7 +39,7 @@ export function formatearMesReferencia(mesReferencia: string): string {
 
 /**
  * Extrae la parte 'YYYY-MM-DD' de una fecha que puede venir como fecha plana
- * o como timestamp ISO ('2026-07-04T05:00:00.000Z') desde los webhooks.
+ * o como timestamp ISO ('2026-07-04T05:00:00.000Z').
  * Devuelve '' si no hay una fecha reconocible.
  */
 export function normalizarFecha(fecha: string | null | undefined): string {
@@ -52,12 +57,10 @@ export function formatearFechaCorta(fecha: string): string {
 	return `${dia} ${nombre}`;
 }
 
-export function fechaHoy(): string {
-	const ahora = new Date();
-	const anio = ahora.getFullYear();
-	const mes = String(ahora.getMonth() + 1).padStart(2, '0');
-	const dia = String(ahora.getDate()).padStart(2, '0');
-	return `${anio}-${mes}-${dia}`;
+export function fechaHoy(ahora = new Date()): string {
+	const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(ahora);
+	const parte = (tipo: string) => partes.find(p => p.type === tipo)!.value;
+	return `${parte('year')}-${parte('month')}-${parte('day')}`;
 }
 
 export function mesReferenciaActual(): string {
