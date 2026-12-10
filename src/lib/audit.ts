@@ -2,15 +2,15 @@ import type pg from 'pg';
 import { AppError } from './errors.ts';
 import type { AccionAuditoria, ContextoOperacion, EntidadAuditoria } from './types.ts';
 
-const tablas = { gasto: 'public.gastos', transferencia: 'public.pagos_saldo', categoria: 'public.categorias' } as const;
-const nombres = { gasto: 'Gasto', transferencia: 'Transferencia', categoria: 'Categoría' } as const;
+const tablas = { gasto: 'public.gastos', transferencia: 'public.pagos_saldo', categoria: 'public.categorias', plantilla_concepto: 'public.plantilla_conceptos' } as const;
+const nombres = { gasto: 'Gasto', transferencia: 'Transferencia', categoria: 'Categoría', plantilla_concepto: 'Concepto' } as const;
 interface Mutacion { entidad: EntidadAuditoria; accion: AccionAuditoria; id?: number }
 interface ResultadoMutacion<T> { id: number; resultado: T }
 
 /** El JSON textual de PostgreSQL conserva NUMERIC, nulos y todos los campos. */
 async function estadoPersistido(db: pg.Client, entidad: EntidadAuditoria, id: number, bloquear = false): Promise<string> {
 	const r = await db.query<{ estado: string }>(`SELECT to_jsonb(registro)::text AS estado FROM ${tablas[entidad]} registro WHERE id=$1${bloquear ? ' FOR UPDATE' : ''}`, [id]);
-	if (!r.rows[0]) throw new AppError(`${nombres[entidad]} ${entidad === 'gasto' ? 'no encontrado.' : 'no encontrada.'}`, 404);
+	if (!r.rows[0]) throw new AppError(`${nombres[entidad]} ${entidad === 'gasto' || entidad === 'plantilla_concepto' ? 'no encontrado.' : 'no encontrada.'}`, 404);
 	return r.rows[0].estado;
 }
 

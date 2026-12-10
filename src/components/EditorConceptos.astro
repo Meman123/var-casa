@@ -1,0 +1,49 @@
+---
+import { formatearMonto } from '../lib/format';
+import type { Categoria, ConceptoPlantilla } from '../lib/types';
+const { categoria, conceptos, abierto = false } = Astro.props as { categoria: Categoria; conceptos: ConceptoPlantilla[]; abierto?: boolean };
+const siguienteOrden = Math.min(2147483647, Math.max(-1,...conceptos.map(c => c.orden)) + 1);
+---
+<details class="editor-conceptos" open={abierto}>
+	<summary>Plantilla personalizada <span>{conceptos.filter(c => c.activo).length || 'Opcional'}</span></summary>
+	<p class="ayuda">Conceptos con precio por unidad. Si no hay conceptos activos, la categoría funciona como siempre.</p>
+	{[...conceptos, null].map(concepto => {
+		const prefijo = `concepto-${categoria.id}-${concepto?.id ?? 'nuevo'}`;
+		return <details class="concepto-editor" open={!concepto}>
+			<summary>{concepto ? <><span>{concepto.nombre}{!concepto.activo && ' · Inactivo'}</span><span>{formatearMonto(concepto.precio_unitario)}</span></> : 'Añadir concepto'}</summary>
+			<form class="form-concepto form-stack" action="/api/plantilla-conceptos" method="post" data-id={concepto?.id} data-categoria={categoria.id}>
+				<div class="campo"><label for={`${prefijo}-nombre`}>Nombre</label><input id={`${prefijo}-nombre`} name="nombre" maxlength="100" required value={concepto?.nombre ?? ''} /></div>
+				<div class="fila"><div class="campo"><label for={`${prefijo}-precio`}>Precio unitario (COP)</label><input id={`${prefijo}-precio`} name="precio_unitario" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required value={concepto?.precio_unitario} /></div>
+				<div class="campo"><label for={`${prefijo}-orden`}>Orden</label><input id={`${prefijo}-orden`} name="orden" type="number" inputmode="numeric" min="0" max="2147483647" step="1" required value={concepto?.orden ?? siguienteOrden} /></div></div>
+				<label class="estado-concepto"><input name="activo" type="checkbox" checked={concepto?.activo ?? true} />Concepto activo</label>
+				<p class="mensaje-error" role="alert" tabindex="-1" hidden></p>
+				<button type="submit" class="boton boton-secundario">{concepto ? 'Guardar concepto' : 'Añadir concepto'}</button>
+			</form>
+		</details>;
+	})}
+</details>
+<script>
+	import { alCargar, mostrarError, ocupado, solicitar, volverConExito } from '../lib/client';
+	alCargar<HTMLFormElement>('.form-concepto', form => {
+		let enviando = false;
+		const error = form.querySelector<HTMLElement>('[role="alert"]')!, boton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+		form.addEventListener('submit', async evento => {
+			evento.preventDefault(); if (enviando || !form.reportValidity()) return;
+			const datos = new FormData(form), etiqueta = boton.textContent;
+			const cuerpo = { categoria_id: Number(form.dataset.categoria), nombre: datos.get('nombre'), precio_unitario: datos.get('precio_unitario'), orden: Number(datos.get('orden')), activo: datos.has('activo'), ...(form.dataset.id ? { id: Number(form.dataset.id) } : {}) };
+			enviando = true; ocupado(form,true); error.hidden = true; boton.textContent = 'Guardando…';
+			try { await solicitar('/api/plantilla-conceptos',form.dataset.id ? 'PUT' : 'POST',cuerpo); if (form.isConnected) await volverConExito(`/configuracion?categoria=${form.dataset.categoria}&plantilla=1`,'Concepto guardado'); }
+			catch (e) { mostrarError(error,e); enviando = false; ocupado(form,false); boton.textContent = etiqueta; }
+		});
+	});
+</script>
+<style>
+	.editor-conceptos { margin-top: 24px; border-top: 1px solid var(--color-border); padding-top: 10px; }
+	summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; font-size: .8rem; overflow-wrap: anywhere; }
+	summary span { min-width: 0; overflow-wrap: anywhere; }
+	.editor-conceptos > summary > span { color: var(--color-text-muted); font-size: .7rem; }
+	.concepto-editor { border-bottom: 1px solid var(--color-border); margin-top: 8px; }
+	.concepto-editor > summary { font-size: .76rem; }
+	.form-concepto { padding: 12px 0 20px; gap: 14px; }
+	.estado-concepto { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+</style>

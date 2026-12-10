@@ -38,13 +38,14 @@ function persona(valor: unknown): Persona {
 	return valor;
 }
 export function pagador(valor: unknown): PagadoPor { return valor === 'conjunto' ? valor : persona(valor); }
-export function validarGasto(valor: unknown): NuevoGasto {
+export function validarBaseGasto(valor: unknown): Omit<NuevoGasto, 'monto'> {
 	const b = objeto(valor);
 	const split_meman = importe(b.split_meman ?? '50', 'Porcentaje Meman', 10000n, true);
 	const split_paya = importe(b.split_paya ?? decimal(10000n - centavos(split_meman)), 'Porcentaje Paula', 10000n, true);
 	if (centavos(split_meman) + centavos(split_paya) !== 10000n) throw new AppError('La división debe sumar 100%.');
-	return { categoria_id: idValido(b.categoria_id), descripcion: texto(b.descripcion, 'Descripción', 255), monto: importe(b.monto), fecha: fechaValida(b.fecha ?? fechaHoy()), pagado_por: pagador(b.pagado_por), split_meman, split_paya };
+	return { categoria_id: idValido(b.categoria_id), descripcion: texto(b.descripcion, 'Descripción', 255), fecha: fechaValida(b.fecha ?? fechaHoy()), pagado_por: pagador(b.pagado_por), split_meman, split_paya };
 }
+export function validarGasto(valor: unknown): NuevoGasto { return { ...validarBaseGasto(valor), monto: importe(objeto(valor).monto) }; }
 export function validarTransferencia(valor: unknown): NuevaTransferencia {
 	const b = objeto(valor);
 	const de_quien = persona(b.de_quien), a_quien = persona(b.a_quien);
@@ -88,5 +89,5 @@ export function filtrosActividad(params: URLSearchParams): FiltrosActividad {
 	const limiteTexto = params.get('limite') ?? '25', offsetTexto = params.get('offset') ?? '0';
 	const limite = Number(limiteTexto), offset = Number(offsetTexto);
 	if (!/^\d+$/.test(limiteTexto) || !/^\d+$/.test(offsetTexto) || !Number.isInteger(limite) || limite<1 || limite>100 || !Number.isSafeInteger(offset) || offset<0) throw new AppError('Paginación inválida: límite de 1 a 100 y offset no negativo.');
-	return { actor: opcion<Persona>('actor',['meman','paya']), accion: opcion<AccionAuditoria>('accion',['create','update','delete']), entidad: opcion<EntidadAuditoria>('entidad',['gasto','transferencia','categoria']), limite, offset };
+	return { actor: opcion<Persona>('actor',['meman','paya']), accion: opcion<AccionAuditoria>('accion',['create','update','delete']), entidad: opcion<EntidadAuditoria>('entidad',['gasto','transferencia','categoria','plantilla_concepto']), limite, offset };
 }

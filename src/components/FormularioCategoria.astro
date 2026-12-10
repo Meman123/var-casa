@@ -12,6 +12,7 @@ const colores = ['#256d50','#476cad','#a0533d','#8a6598','#9b7324','#48817c','#7
 	<fieldset><legend>Elige un icono</legend><div class="iconos-categoria">{[...new Set([...NOMBRES_ICONOS,categoria?.icono ?? 'tag'])].map(n => <label title={ETIQUETAS_ICONOS[n] ?? n}><input type="radio" name="icono" value={n} checked={n === (categoria?.icono ?? 'tag')} required /><span class="muestra-icono" set:html={svgIcono(n)} /><span class="visualmente-oculto">{ETIQUETAS_ICONOS[n] ?? n}</span></label>)}</div></fieldset>
 	<fieldset><legend>Color</legend><div class="colores-categoria">{colores.map(c => <button type="button" class="color-opcion" data-color={c} style={{'--muestra':c}} aria-label={`Elegir color ${c}`} aria-pressed={color.toLowerCase()===c}><span></span></button>)}<label class="color-personalizado" title="Color personalizado"><input name="color" type="color" value={color} aria-label="Elegir un color personalizado" /><Icono nombre="mas" tamano={17} /></label></div></fieldset>
 	{categoria && <label class="activa"><input name="activa" type="checkbox" checked={categoria.activa} /><span>Categoría activa<small>Disponible para registrar nuevos gastos.</small></span></label>}
+	{!categoria && <details class="preparar-plantilla"><summary>Plantilla personalizada (opcional)</summary><p class="ayuda">Crea la categoría y continúa aquí para añadir conceptos con precio por unidad.</p></details>}
 	<p class="mensaje-error" role="alert" tabindex="-1" hidden></p>
 	<div class="acciones-categoria"><button class="boton boton-primario guardar-categoria" type="submit"><span>{categoria ? 'Guardar cambios' : 'Crear categoría'}</span></button>{categoria?.activa && <button class="boton boton-texto desactivar-categoria" type="button">Desactivar</button>}</div>
 </form>
@@ -29,7 +30,7 @@ const colores = ['#256d50','#476cad','#a0533d','#8a6598','#9b7324','#48817c','#7
 			const data = new FormData(form), id = form.dataset.id;
 			const cuerpo = { nombre: data.get('nombre'), icono: data.get('icono'), color: data.get('color'), activa: id ? data.has('activa') : true, ...(id ? {id:Number(id)} : {}) };
 			enviando=true; ocupado(form,true); error.hidden=true; guardar.querySelector('span')!.textContent=desactivar ? 'Desactivando…' : 'Guardando…';
-			try { await solicitar(desactivar ? `/api/categorias?id=${id}` : '/api/categorias',desactivar ? 'DELETE' : id ? 'PUT' : 'POST',desactivar ? undefined : cuerpo); guardar.querySelector('span')!.textContent='Guardado'; if (form.isConnected) await volverConExito('/configuracion',desactivar ? 'Categoría desactivada' : id ? 'Categoría actualizada' : 'Categoría creada'); }
+			try { const resultado = await solicitar<{id:number}>(desactivar ? `/api/categorias?id=${id}` : '/api/categorias',desactivar ? 'DELETE' : id ? 'PUT' : 'POST',desactivar ? undefined : cuerpo); guardar.querySelector('span')!.textContent='Guardado'; if (form.isConnected) await volverConExito(!id && form.querySelector<HTMLDetailsElement>('.preparar-plantilla')?.open ? `/configuracion?categoria=${resultado.id}&plantilla=1` : '/configuracion',desactivar ? 'Categoría desactivada' : id ? 'Categoría actualizada' : 'Categoría creada'); }
 			catch (e) { mostrarError(error,e); enviando=false; ocupado(form,false); guardar.querySelector('span')!.textContent=id ? 'Guardar cambios' : 'Crear categoría'; }
 		}
 		form.addEventListener('submit',e => { e.preventDefault(); void guardarCategoria(false); });
@@ -37,6 +38,7 @@ const colores = ['#256d50','#476cad','#a0533d','#8a6598','#9b7324','#48817c','#7
 	});
 </script>
 <style>
+	.preparar-plantilla > summary { min-height: 44px; cursor: pointer; font-size: .8rem; }
 	.form-categoria { padding-top: 24px; }
 	.iconos-categoria { display: grid; grid-template-columns: repeat(auto-fill,minmax(44px,1fr)); gap: 8px; }
 	.iconos-categoria label { position: relative; cursor: pointer; }

@@ -31,7 +31,7 @@ registerHooks({
 	load(url,context,next) {
 		if (/\/db_[^/]+\.mjs$/.test(url)) {
 			const original=readFileSync(new URL(url),'utf8');
-			const llamada='return conBaseDatos((db) => trabajo(new Servicios(db, contexto)));';
+			const llamada='return conBaseDatos((db) => trabajo(new Servicios(db, contexto, env.SESSION_SECRET)));';
 			assert.ok(original.includes(llamada),'El build cambió; revisar el adaptador de pruebas.');
 			return {format:'module',source:original.replace(llamada,'return trabajo(globalThis.__uiApi);'),shortCircuit:true};
 		}
@@ -39,6 +39,9 @@ registerHooks({
 	}
 });
 const categorias=[{id:1,nombre:'Mercado',icono:'shopping-cart',color:'#256d50',activa:true},{id:2,nombre:'Comida fuera',icono:'utensils',color:'#a0533d',activa:true},{id:3,nombre:'Servicios',icono:'bulb',color:'#476cad',activa:true}];
+const conceptos=[{id:1,categoria_id:3,nombre:'Unidad de prueba',precio_unitario:'9000.25',orden:0,activo:true},{id:2,categoria_id:3,nombre:'Complemento de prueba',precio_unitario:'1000.10',orden:1,activo:true}];
+let precioCambiado=false;
+const catalogos=()=>categorias.map(c=>({categoria_id:c.id,conceptos:c.id===3?conceptos:[],revision:precioCambiado?'revision-nueva':'revision-original'}));
 let gastos=[{id:1,categoria_id:1,categoria_nombre:'Mercado',icono:'shopping-cart',color:'#256d50',descripcion:'Mercado de la semana',monto:'180000.00',fecha:'2026-12-09',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'},{id:2,categoria_id:2,categoria_nombre:'Comida fuera',icono:'utensils',color:'#a0533d',descripcion:'Almuerzo del domingo',monto:'85000.00',fecha:'2026-12-08',pagado_por:'paya',split_meman:'30.00',split_paya:'70.00'},{id:3,categoria_id:3,categoria_nombre:'Servicios',icono:'bulb',color:'#476cad',descripcion:'Internet de la casa',monto:'120000.00',fecha:'2026-12-06',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'}];
 let pagos=[{id:1,de_quien:'paya',a_quien:'meman',monto:'20000.00',fecha:'2026-12-07',descripcion:'Abono de la semana'}];
 const calls=[];
@@ -48,12 +51,14 @@ const actividad=[
 	{id:'9007199254740997',actor:'paya',accion:'update',entidad:'categoria',entidad_id:3,datos_anteriores:{...categorias[2],created_at:'2026-12-01T15:00:00Z'},datos_nuevos:{...categorias[2],activa:false,created_at:'2026-12-01T15:00:00Z'},origen:'web',created_at:'2026-12-10T03:15:00Z'},
 	{id:'9007199254740996',actor:'paya',accion:'delete',entidad:'transferencia',entidad_id:1,datos_anteriores:{...pagos[0],created_at:'2026-12-01T15:00:00Z'},datos_nuevos:null,origen:'web',created_at:'2026-12-09T21:00:00Z'},
 ];
+actividad.splice(2,0,{id:'9007199254740990',actor:'paya',accion:'create',entidad:'plantilla_concepto',entidad_id:1,categoria_nombre:'Servicios',datos_anteriores:null,datos_nuevos:{...conceptos[0],created_at:'2026-12-10T13:00:00Z',updated_at:'2026-12-10T13:00:00Z'},origen:'web',created_at:'2026-12-10T13:00:00Z'});
 for(let i=0;i<24;i++)actividad.push({...actividad[0],id:String(9007199254740900n-BigInt(i)),created_at:'2026-12-08T15:00:00Z'});
 const filtro=(data,f={})=>data.filter(g=>(!f.desde||g.fecha>=f.desde)&&(!f.hasta||g.fecha<=f.hasta)&&(!f.categoria_id||g.categoria_id===f.categoria_id)&&(!f.pagado_por||(g.pagado_por??g.de_quien)===f.pagado_por)).slice(f.offset??0,(f.offset??0)+(f.limite??100));
 function api(empty=false) {
 	const g=empty?[]:gastos,p=empty?[]:pagos;
 	return {
 		categorias:async (activas)=>empty?[]:categorias.filter(c=>!activas||c.activa),
+		conceptos:async()=>empty?[]:conceptos, plantillas:async()=>empty?[]:catalogos(),
 		actividad:async f=>{const eventos=(empty?[]:actividad).filter(e=>(!f.actor||e.actor===f.actor)&&(!f.accion||e.accion===f.accion)&&(!f.entidad||e.entidad===f.entidad));return{eventos:eventos.slice(f.offset,f.offset+f.limite),hay_mas:eventos.length>f.offset+f.limite,limite:f.limite,offset:f.offset};},
 		saldo:async()=>calcularSaldo(g,p),resumen:async()=>calcularTotales(g),
 		gasto:async()=>g[0],transferencia:async()=>p[0],
@@ -93,8 +98,10 @@ const server=createServer(async(req,res)=>{
 			calls.push({path:url.pathname,method:req.method,body:body?JSON.parse(body):null});
 			await new Promise(r=>setTimeout(r,180));
 			res.setHeader('Content-Type','application/json');
-			if(url.pathname==='/api/gastos'&&req.method==='POST') {const nuevo={...gastos[0],...JSON.parse(body),id:4};gastos.push(nuevo);res.end(JSON.stringify(nuevo));}
+			if(url.pathname==='/api/gastos'&&req.method==='POST'&&JSON.parse(body).plantilla?.modo==='actual'&&!precioCambiado) {precioCambiado=true;conceptos[0].precio_unitario='10000.50';res.statusCode=409;res.end(JSON.stringify({error:'La plantilla cambió. Revisa los precios y confirma el nuevo total antes de guardar.',codigo:'plantilla_actualizada',plantilla:catalogos().find(c=>c.categoria_id===3)}));}
+			else if(url.pathname==='/api/gastos'&&req.method==='POST') {const nuevo={...gastos[0],...JSON.parse(body),id:4};gastos.push(nuevo);res.end(JSON.stringify(nuevo));}
 			else if(url.pathname==='/api/categorias'&&req.method==='POST') {const nueva={id:categorias.length+1,...JSON.parse(body)};categorias.push(nueva);res.end(JSON.stringify(nueva));}
+			else if(url.pathname==='/api/plantilla-conceptos') {const entrada=JSON.parse(body);const nuevo={...entrada,id:entrada.id??Math.max(0,...conceptos.map(c=>c.id))+1};const indice=conceptos.findIndex(c=>c.id===nuevo.id);if(indice>=0)conceptos[indice]=nuevo;else conceptos.push(nuevo);res.end(JSON.stringify(nuevo));}
 			else if(url.pathname==='/api/login') {res.statusCode=401;res.end(JSON.stringify({error:'Contraseña incorrecta.'}));}
 			else res.end(JSON.stringify({id:1}));
 			return;
@@ -139,6 +146,14 @@ try {
 			assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,`Desbordamiento ${width} ${path}`);
 			if(width===390||width===1440)await screenshot(`${path.split('?')[0].replaceAll('/','-')||'inicio'}-${width}`);
 		}
+		await open('/gastos/nuevo');
+		await evaluate(`document.querySelector('#categoria_id').value='3';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[aria-label="Aumentar Unidad de prueba"]').click()`);
+		assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,`Desbordamiento plantilla ${width}`);
+		if(width===390||width===1440)await screenshot(`plantilla-${width}`);
+		await open('/configuracion?categoria=3&plantilla=1');
+		await evaluate(`document.querySelector('.categoria-detalle[open] .concepto-editor').open=true;document.querySelector('.categoria-detalle[open] .editor-conceptos').scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-20,behavior:'instant'})`);
+		assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,`Desbordamiento editor ${width}`);
+		if(width===390||width===1440)await screenshot(`editor-conceptos-${width}`);
 	}
 	await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:true});
 	await open('/gastos/nuevo');
@@ -154,6 +169,57 @@ try {
 	assert.equal(calls.find(c=>c.path==='/api/gastos').body.split_paya,'66.67');
 	await open('/gastos/nuevo');
 	assert.equal(await evaluate(`document.querySelector('input[name=pagado_por]:checked').value`),'conjunto');
+
+	// Plantillas: cantidades exactas, descripción libre, modo manual y confirmación 409.
+	await evaluate(`document.querySelector('#categoria_id').value='3';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));`);
+	assert.equal(await evaluate(`document.querySelector('#monto').readOnly`),true);
+	const enviosCero=calls.filter(c=>c.path==='/api/gastos').length;
+	await evaluate(`document.querySelector('#descripcion').value='Sin cantidades';document.querySelector('#form-gasto').requestSubmit();`);
+	assert.equal(calls.filter(c=>c.path==='/api/gastos').length,enviosCero);
+	assert.equal(await evaluate(`document.querySelector('#error-gasto').hidden`),false);
+	await evaluate(`document.querySelector('#descripcion').value=''`);
+	await evaluate(`document.querySelector('[aria-label="Aumentar Unidad de prueba"]').click();document.querySelector('[aria-label="Aumentar Unidad de prueba"]').click();document.querySelector('[aria-label="Aumentar Complemento de prueba"]').click();`);
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'19000.60');
+	assert.equal(await evaluate(`document.querySelector('#descripcion').value`),'2 × Unidad de prueba, 1 × Complemento de prueba');
+	await screenshot('plantilla-calculada-390');
+	await evaluate(`document.querySelector('#descripcion').value='Descripción a mi manera';document.querySelector('#descripcion').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[aria-label="Aumentar Complemento de prueba"]').click();`);
+	assert.equal(await evaluate(`document.querySelector('#descripcion').value`),'Descripción a mi manera');
+	const previos=calls.filter(c=>c.path==='/api/gastos').length;
+	await evaluate(`document.querySelector('#form-gasto').requestSubmit()`);
+	await waitFor(`!document.querySelector('.aviso-precios').hidden`);
+	assert.equal(calls.filter(c=>c.path==='/api/gastos').length,previos+1,'El 409 no reenvía automáticamente');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'22001.20');
+	assert.match(await evaluate(`document.querySelector('#guardar-gasto').textContent`),/Confirmar y guardar/);
+	await screenshot('plantilla-confirmar-precios-390');
+	await evaluate(`document.querySelector('#form-gasto').requestSubmit()`);
+	await waitFor(`location.pathname==='/' && !document.querySelector('#form-gasto')`);
+	assert.equal(calls.filter(c=>c.path==='/api/gastos').at(-1).body.plantilla.revision,'revision-nueva');
+	await open('/gastos/nuevo');
+	await evaluate(`document.querySelector('#categoria_id').value='3';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.cambiar-modo-plantilla').click();`);
+	assert.equal(await evaluate(`document.querySelector('#monto').readOnly`),false);
+	assert.equal(await evaluate(`document.querySelector('.plantilla-calculada').hidden`),true);
+	await evaluate(`document.querySelector('.cambiar-modo-plantilla').click()`);
+	assert.equal(await evaluate(`document.querySelector('#cantidad-1').value`),'0');
+	await evaluate(`document.querySelector('#categoria_id').value='1';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));`);
+	assert.equal(await evaluate(`document.querySelector('.campos-plantilla').hidden`),true);
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'');
+	// Edición con precios históricos aun cuando el catálogo ya cambió.
+	const detalle=[{concepto_id:1,nombre:'Nombre histórico',cantidad:2,precio_unitario:'100.25',subtotal:'200.50'}];
+	const original=gastos[0];gastos[0]={...original,categoria_id:3,detalle_plantilla:detalle,monto:'200.50'};
+	await open('/gastos/1/editar');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'200.50');
+	assert.match(await evaluate(`document.querySelector('.plantilla-contexto').textContent`),/Precios guardados/);
+	await evaluate(`document.querySelector('[aria-label="Aumentar Nombre histórico"]').click()`);
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'300.75');
+	await screenshot('plantilla-historica-390');
+	await evaluate(`document.querySelector('#categoria_id').value='1';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}))`);
+	assert.equal(await evaluate(`document.querySelector('#categoria_id').value`),'3','Cancelar conserva categoría y desglose');
+	aceptarDialogo=true;
+	await evaluate(`document.querySelector('#categoria_id').value='1';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}))`);
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'');
+	assert.equal(await evaluate(`document.querySelector('.campos-plantilla').hidden`),true);
+	aceptarDialogo=false;
+	gastos[0]=original;
 	await open('/transferencias/nueva');
 	assert.equal(await evaluate(`document.querySelector('input[name=de_quien]').value`),'paya');
 	await evaluate(`document.querySelector('#cambiar-direccion').click()`);
@@ -173,6 +239,18 @@ try {
 	await open('/configuracion');
 	await evaluate(`document.querySelector('.form-categoria:not([data-id=""])');const f=document.querySelector('.form-categoria[data-id=""]');f.querySelector('input[name=nombre]').value='Categoría de prueba';f.requestSubmit();`);
 	await waitFor(`Array.from(document.querySelectorAll('.categoria-detalle>summary')).some(e=>e.textContent.includes('Categoría de prueba'))`);
+	await open('/configuracion?categoria=3&plantilla=1');
+	assert.equal(await evaluate(`document.querySelector('.categoria-detalle[open] .editor-conceptos').open`),true);
+	await screenshot('configuracion-plantilla-390');
+	await evaluate(`{const f=document.querySelector('.categoria-detalle[open] .form-concepto:not([data-id])');f.querySelector('[name=nombre]').value='Nuevo concepto de prueba';f.querySelector('[name=precio_unitario]').value='1200.25';f.requestSubmit();}`);
+	await waitFor(`!document.querySelector('.form-concepto[aria-busy=true]')`);
+	assert.equal(calls.filter(c=>c.path==='/api/plantilla-conceptos').at(-1).body.categoria_id,3);
+	await waitFor(`document.body.textContent.includes('Nuevo concepto de prueba')`);
+	await evaluate(`{const f=document.querySelector('.form-concepto[data-id="1"]');f.closest('.concepto-editor').open=true;f.querySelector('[name=activo]').checked=false;f.requestSubmit();}`);
+	await waitFor(`document.querySelector('.categoria-detalle[open] .concepto-editor summary').textContent.includes('Inactivo')`);
+	assert.equal(calls.filter(c=>c.path==='/api/plantilla-conceptos').at(-1).method,'PUT');
+	await evaluate(`{const f=document.querySelector('.form-concepto[data-id="1"]');f.closest('.concepto-editor').open=true;f.querySelector('[name=activo]').checked=true;f.requestSubmit();}`);
+	await waitFor(`!document.querySelector('.categoria-detalle[open] .concepto-editor summary').textContent.includes('Inactivo')`);
 	await open('/login');
 	assert.equal(await evaluate(`document.querySelectorAll('#form-login input:not([type=hidden])').length`),1,'El login conserva solo el campo contraseña');
 	await evaluate(`document.querySelector('#password').value='incorrecta';document.querySelector('#form-login').requestSubmit()`);
@@ -194,7 +272,10 @@ try {
 	assert.equal(await evaluate(`document.querySelectorAll('.autor-avatar.paula').length`),0);
 	await open('/actividad');
 	await evaluate(`document.querySelector('.paginacion-actividad a[href*="offset=25"]').click()`);
-	await waitFor(`location.search.includes('offset=25')&&document.querySelectorAll('.evento').length===3`);
+	await waitFor(`location.search.includes('offset=25')&&document.querySelectorAll('.evento').length===4`);
+	await open('/actividad?entidad=plantilla_concepto');
+	assert.equal(await evaluate(`document.querySelectorAll('.evento').length`),1);
+	assert.match(await evaluate(`document.querySelector('.evento-texto').textContent`),/añadió el concepto/);
 	await open('/actividad?empty=1');
 	assert.match(await evaluate('document.body.textContent'),/Aún no hay actividad/);
 	await open('/configuracion');
@@ -208,6 +289,9 @@ try {
 	await open('/actividad');
 	await screenshot('actividad-oscuro-390');
 	assert.equal(errors.length,0,JSON.stringify(errors));
-	console.log('UI: 40 vistas sin desbordamiento; flujos originales, login de un solo campo, identidad en configuración, historial de solo lectura, detalle, filtros, paginación y temas correctos.');
+	await open('/gastos/nuevo');
+	await evaluate(`document.querySelector('#categoria_id').value='3';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[aria-label=\"Aumentar Unidad de prueba\"]').click()`);
+	await screenshot('plantilla-oscuro-390');
+	console.log('UI: 48 vistas sin desbordamiento; plantillas, edición de conceptos, revisión de precios, monto cero, modo manual e histórico; flujos originales, login, identidad, historial, filtros, paginación y temas correctos.');
 	socket.close();
 } finally {browser.kill();server.close();}

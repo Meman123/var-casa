@@ -12,5 +12,5 @@ export async function conBaseDatos<T>(trabajo: (db: pg.Client) => Promise<T>): P
 	finally { await db.end().catch(() => {}); }
 }
 export function conServicios<T>(trabajo: (servicios: Servicios) => Promise<T>, contexto?: ContextoOperacion): Promise<T> {
-	return conBaseDatos(db => trabajo(new Servicios(db, contexto)));
+	return conBaseDatos(db => trabajo(new Servicios(db, contexto, env.SESSION_SECRET)));
 }

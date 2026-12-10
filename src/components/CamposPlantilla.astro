@@ -1,0 +1,24 @@
+---
+import type { Gasto, PlantillaCategoria } from '../lib/types';
+const { plantillas = [], gasto } = Astro.props as { plantillas?: PlantillaCategoria[]; gasto?: Gasto };
+---
+<section class="campos-plantilla" data-plantillas={JSON.stringify(plantillas)} data-historico={JSON.stringify(gasto?.detalle_plantilla ?? null)} data-categoria-original={gasto?.categoria_id} hidden>
+	<div class="plantilla-calculada"><p class="ayuda plantilla-contexto"></p><div class="conceptos-contadores"></div><p class="total-plantilla" aria-live="polite">Total <strong class="numero"></strong></p></div>
+	<button class="boton boton-texto cambiar-modo-plantilla" type="button">Introducir monto manualmente</button>
+	<p class="ayuda aviso-modo" hidden>Se guardará como un gasto manual, sin desglose de conceptos.</p>
+	<p class="mensaje-error aviso-precios" role="status" tabindex="-1" hidden></p>
+</section>
+<style>
+	.campos-plantilla { border-block: 1px solid var(--color-border); padding-block: 14px; }
+	:global(.concepto-contador) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--color-border); }
+	:global(.concepto-contador .concepto-nombre) { flex: 1; min-width: 100px; overflow-wrap: anywhere; font-size: .82rem; }
+	:global(.concepto-contador small) { display: block; color: var(--color-text-muted); font-size: .72rem; margin-top: 4px; }
+	:global(.contador-cantidad) { display: flex; align-items: center; gap: 4px; }
+	:global(.contador-cantidad button) { width: 44px; height: 44px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-bg-elevated); color: var(--color-text); font-size: 1.2rem; }
+	:global(.contador-cantidad input) { width: 64px; padding-inline: 4px; text-align: center; appearance: textfield; }
+	:global(.contador-cantidad input::-webkit-inner-spin-button) { appearance: none; }
+	.total-plantilla { display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 4px; font-size: .85rem; }
+	.total-plantilla strong { overflow-wrap: anywhere; }
+	.cambiar-modo-plantilla { padding-inline: 0; font-size: .75rem; }
+	.aviso-precios { margin-top: 10px; }
+</style>

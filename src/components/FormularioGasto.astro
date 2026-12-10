@@ -1,11 +1,12 @@
 ---
 import Icono from './Icono.astro';
 import IconoCategoria from './IconoCategoria.astro';
+import CamposPlantilla from './CamposPlantilla.astro';
 import { fechaHoy } from '../lib/format';
 import { rutaRegreso } from '../lib/ui';
-import type { Categoria, Gasto } from '../lib/types';
-interface Props { categorias: Categoria[]; gasto?: Gasto; mes?: string; }
-const { categorias, gasto, mes } = Astro.props;
+import type { Categoria, Gasto, PlantillaCategoria } from '../lib/types';
+interface Props { categorias: Categoria[]; gasto?: Gasto; mes?: string; plantillas?: PlantillaCategoria[] }
+const { categorias, gasto, mes, plantillas = [] } = Astro.props;
 const split = gasto?.split_meman ?? '50.00';
 const tipoReparto = Number(split) === 50 ? 'mitad' : Number(split) === 100 ? 'meman' : Number(split) === 0 ? 'paya' : 'custom';
 const volver = rutaRegreso(Astro.url.searchParams.get('volver'), gasto ? `/movimientos?mes=${mes ?? gasto.fecha.slice(0,7)}` : '/');
@@ -15,6 +16,7 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 	<div class="monto-principal"><label for="monto">¿Cuánto fue?</label><div class="entrada-monto"><span aria-hidden="true">$</span><input id="monto" name="monto" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required placeholder="0" value={gasto?.monto ?? ''} autocomplete="off" aria-describedby="moneda" /><span id="moneda">COP</span></div></div>
 	<div class="campo"><label for="descripcion">¿En qué lo gastaron?</label><input id="descripcion" name="descripcion" required maxlength="255" placeholder="Mercado, almuerzo, servicios…" value={gasto?.descripcion ?? ''} autocomplete="off" /></div>
 	<div class="campo"><label for="categoria_id">Categoría</label><div class="categoria-input"><span id="categoria-icono" aria-hidden="true">{categoria && <IconoCategoria icono={categoria.icono} color={categoria.color} />}</span><select id="categoria_id" name="categoria_id" required>{categorias.map(c => <option value={c.id} data-icono={c.icono} data-color={c.color} selected={c.id === categoria?.id}>{c.nombre}{!c.activa ? ' (inactiva)' : ''}</option>)}</select></div></div>
+	<CamposPlantilla plantillas={plantillas} gasto={gasto} />
 	<fieldset><legend>¿Quién pagó?</legend><div class="opciones-pagador">
 		{[{ id:'meman', nombre:'Meman', inicial:'M' }, { id:'paya', nombre:'Paula', inicial:'P' }, { id:'conjunto', nombre:'Ambos', inicial:'M+P' }].map(p => <label class:list={['opcion-pagador', p.id]}><input type="radio" name="pagado_por" value={p.id} checked={(gasto?.pagado_por ?? 'meman') === p.id} required /><span class="avatar-pagador">{p.inicial}</span><span>{p.nombre}</span></label>)}
 	</div><p id="ayuda-ambos" class="ayuda ayuda-ambos" hidden={gasto?.pagado_por !== 'conjunto'}>Ambos significa que cada uno desembolsó el 50% del monto.</p></fieldset>
@@ -33,6 +35,7 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 	import { centavos, decimal, calcularTotales } from '../lib/finance';
 	import { formatearMonto, fechaHoy } from '../lib/format';
 	import { svgIcono } from '../lib/iconos';
+	import { iniciarPlantillaGasto } from '../lib/expense-template';
 	import type { Gasto, PagadoPor } from '../lib/types';
 	alCargar<HTMLFormElement>('#form-gasto', form => {
 		const monto = form.elements.namedItem('monto') as HTMLInputElement;
@@ -77,8 +80,10 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 		});
 		const categoria = form.elements.namedItem('categoria_id') as HTMLSelectElement;
 		categoria.addEventListener('change', () => {
+			queueMicrotask(() => {
 			const opcion = categoria.selectedOptions[0], icono = form.querySelector<HTMLElement>('#categoria-icono')!;
 			icono.innerHTML = svgIcono(opcion.dataset.icono ?? 'tag'); icono.style.color = opcion.dataset.color ?? ''; icono.classList.add('preview-icono');
+			});
 		});
 		form.addEventListener('input', actualizarPreview);
 		form.addEventListener('change', actualizarPreview);
@@ -88,18 +93,20 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 		form.addEventListener('invalid', () => {
 			if (!fecha.validity.valid) form.querySelector<HTMLDetailsElement>('.opciones-fecha')!.open=true;
 		},true);
+		const plantilla = iniciarPlantillaGasto(form);
 		form.addEventListener('submit', async evento => {
 			evento.preventDefault(); if (enviando || !form.reportValidity()) return;
+			try { plantilla.validar(); } catch (e) { mostrarError(error,e); return; }
 			if (!split.value) { mostrarError(error, new Error('Revisa los porcentajes de la distribución.')); return; }
 			const data = new FormData(form);
-			const cuerpo = { categoria_id: Number(data.get('categoria_id')), descripcion: String(data.get('descripcion')), monto: monto.value, fecha: fecha.value, pagado_por: String(data.get('pagado_por')), split_meman: decimal(centavos(split.value)), split_paya: decimal(10000n-centavos(split.value)), ...(form.dataset.id ? { id: Number(form.dataset.id) } : {}) };
+			const cuerpo = { categoria_id: Number(data.get('categoria_id')), descripcion: String(data.get('descripcion')), monto: monto.value, plantilla: plantilla.cuerpo(), fecha: fecha.value, pagado_por: String(data.get('pagado_por')), split_meman: decimal(centavos(split.value)), split_paya: decimal(10000n-centavos(split.value)), ...(form.dataset.id ? { id: Number(form.dataset.id) } : {}) };
 			enviando = true; ocupado(form,true); error.hidden = true; guardar.querySelector('span')!.textContent = 'Guardando…';
 			try {
 				await solicitar<Gasto>('/api/gastos', form.dataset.id ? 'PUT' : 'POST', cuerpo);
 				try { localStorage.setItem('varcasa:pagador', cuerpo.pagado_por); } catch {}
 				guardar.querySelector('span')!.textContent = 'Guardado';
 				if (form.isConnected) await volverConExito(form.dataset.volver ?? '/', form.dataset.id ? 'Cambios guardados' : 'Gasto registrado');
-			} catch (e) { mostrarError(error,e); enviando = false; ocupado(form,false); guardar.querySelector('span')!.textContent = form.dataset.id ? 'Guardar cambios' : 'Guardar gasto'; }
+			} catch (e) { enviando = false; ocupado(form,false); if (!plantilla.conflicto(e)) mostrarError(error,e); guardar.querySelector('span')!.textContent = plantilla.etiqueta(); }
 		});
 		form.querySelector('#eliminar-gasto')?.addEventListener('click', async () => {
 			if (enviando || !confirm('¿Eliminar este gasto? El saldo y el resumen se actualizarán. Esta acción no se puede deshacer.')) return;

@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import type { APIContext } from 'astro';
 import { crearValorCookie, leerSesion } from '../src/lib/session.ts';
+import { AppError } from '../src/lib/errors.ts';
 
 const secreto='secreto-de-prueba-con-al-menos-32-caracteres';
 const entorno={SESSION_SECRET:secreto,MEMAN_PASSWORD:'solo-prueba-meman',PAYA_PASSWORD:'solo-prueba-paya',LOGIN_LIMITER:{async limit(){return{success:true};}}};
@@ -27,6 +28,8 @@ registerHooks({
 const {onRequest}=await import('../src/middleware.ts');
 const historial=await import('../src/pages/api/actividad.ts');
 const login=await import('../src/pages/api/login.ts');
+const conceptos=await import('../src/pages/api/plantilla-conceptos.ts');
+const plantillas=await import('../src/pages/api/plantillas.ts');
 function contexto(path: string, cookie?: string, method='GET', cuerpo?: unknown){
 	const cookies: {value:string;options:Record<string,unknown>}[]=[];
 	const url=new URL(path,'https://casa.example');
@@ -79,9 +82,33 @@ test('login mantiene rate limiting, errores de configuración y contraseña inco
 	entorno.PAYA_PASSWORD='';assert.equal((await login.POST(c) as Response).status,503);entorno.PAYA_PASSWORD=password;
 });
 test('middleware conserva protección de origen en login y en modificaciones autenticadas',async()=>{
-	for(const path of ['/api/login','/api/gastos','/api/actividad']){
+	for(const path of ['/api/login','/api/gastos','/api/actividad','/api/plantilla-conceptos']){
 		const {c}=contexto(path,await crearValorCookie(secreto,'meman'),'POST',{password:'x'});
 		c.request.headers.set('Origin','https://externo.example');
 		assert.equal((await onRequest(c,async()=>new Response('no debe ejecutarse')) as Response).status,403);
 	}
+});
+
+test('catálogos y conceptos exigen sesión; conceptos no exportan eliminación física',async()=>{
+	assert.deepEqual(Object.keys(conceptos).sort(),['GET','POST','PUT']);
+	assert.deepEqual(Object.keys(plantillas),['GET']);
+	for (const [path,ruta] of [['/api/plantilla-conceptos',conceptos],['/api/plantillas',plantillas]] as const) {
+		assert.equal((await ruta.GET(contexto(path).c) as Response).status,401);
+		for (const persona of ['meman','paya'] as const) {
+			const {c}=contexto(path,await crearValorCookie(secreto,persona));
+			assert.equal((await onRequest(c,async()=>new Response('autorizado')) as Response).status,200);
+			assert.equal(c.locals.session.persona,persona);
+		}
+	}
+});
+
+test('el contrato HTTP de precio actualizado devuelve 409 y solo datos de catálogo, sin secretos',async()=>{
+	const {endpoint}=await import('../src/lib/http.ts');
+	const plantilla={categoria_id:1,conceptos:[],revision:'revision-publica-de-prueba'};
+	const ruta=endpoint(async()=>{throw new AppError('Revisa los precios.',409,{codigo:'plantilla_actualizada',plantilla});});
+	const {c}=contexto('/api/gastos'); c.locals.session={autenticado:true,persona:'meman'};
+	const respuesta=await ruta(c) as Response;
+	assert.equal(respuesta.status,409); assert.match(respuesta.headers.get('Cache-Control')!,/no-store/);
+	const cuerpo=await respuesta.text(); assert.deepEqual(JSON.parse(cuerpo),{error:'Revisa los precios.',codigo:'plantilla_actualizada',plantilla});
+	assert.ok(!cuerpo.includes(secreto)); assert.ok(!cuerpo.includes(entorno.MEMAN_PASSWORD));
 });

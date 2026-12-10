@@ -4,7 +4,7 @@ import { camposActividad, describirActividad, horaActividad, nombresPersonas, va
 import type { EventoActividad } from '../lib/types';
 const { evento } = Astro.props as { evento: EventoActividad };
 const campos = [...new Set([...Object.keys(evento.datos_anteriores ?? {}),...Object.keys(evento.datos_nuevos ?? {})])];
-const etiquetaEntidad = { gasto:'Gasto', transferencia:'Transferencia', categoria:'Categoría' }[evento.entidad];
+const etiquetaEntidad = { gasto:'Gasto', transferencia:'Transferencia', categoria:'Categoría', plantilla_concepto:'Concepto de plantilla' }[evento.entidad];
 ---
 <li class="evento">
 	<span class:list={['autor-avatar', evento.actor==='meman' ? 'meman' : 'paula']} aria-hidden="true">{evento.actor==='meman' ? 'M' : 'P'}</span>

@@ -2,13 +2,16 @@ import type pg from 'pg';
 import { AppError } from './errors.ts';
 import { mutacionAuditada } from './audit.ts';
 import { calcularSaldo, calcularTotales, type GrupoGasto, type GrupoTransferencia } from './finance.ts';
-import { filtros, idValido, mesValido, objeto, validarCategoria, validarGasto, validarTransferencia } from './validation.ts';
+import { filtros, idValido, importe, mesValido, objeto, validarBaseGasto, validarCategoria, validarTransferencia } from './validation.ts';
+import { calcularPlantilla, fuenteActual, validarConcepto, validarSeleccion } from './templates.ts';
+import { revisionPlantilla } from './template-revision.ts';
+import type { ConceptoPlantilla, DetallePlantilla, PlantillaCategoria } from './types.ts';
 import type { Categoria, ContextoOperacion, Distribucion, EventoActividad, Filtros, FiltrosActividad, Gasto, Movimiento, PaginaActividad, Periodo, Transferencia } from './types.ts';
 
 const categoriaCampos = `id, nombre, COALESCE(icono, 'tag') AS icono, COALESCE(color, '#0f9d71') AS color, activa`;
 const gastoCampos = `g.id, g.categoria_id, c.nombre AS categoria_nombre, COALESCE(c.icono, 'tag') AS icono,
  COALESCE(c.color, '#0f9d71') AS color, g.descripcion, g.monto::text, to_char(g.fecha, 'YYYY-MM-DD') AS fecha,
- g.pagado_por, g.split_meman::text, g.split_paya::text`;
+ g.pagado_por, g.split_meman::text, g.split_paya::text, g.detalle_plantilla`;
 const pagoCampos = `id, de_quien, a_quien, monto::text, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion`;
 
 /** Solo los fragmentos estáticos internos forman SQL; todos los datos son parámetros. */
@@ -30,7 +33,39 @@ function condiciones(f: Filtros, alias: 'g' | 'p') {
 }
 
 export class Servicios {
-	constructor(private db: pg.Client, private contexto?: ContextoOperacion) {}
+	constructor(private db: pg.Client, private contexto?: ContextoOperacion, private secretoPlantillas?: string) {}
+	async conceptos(categoria?: unknown): Promise<ConceptoPlantilla[]> {
+		const id = categoria === undefined ? undefined : idValido(categoria);
+		return (await this.db.query(`SELECT id,categoria_id,nombre,precio_unitario::text,orden,activo FROM plantilla_conceptos ${id ? 'WHERE categoria_id=$1' : ''} ORDER BY orden,id`, id ? [id] : [])).rows;
+	}
+	private async catalogo(categoria: number, bloquear = false): Promise<PlantillaCategoria> {
+		const conceptos: ConceptoPlantilla[] = (await this.db.query(`SELECT id,categoria_id,nombre,precio_unitario::text,orden,activo FROM plantilla_conceptos WHERE categoria_id=$1 AND activo ORDER BY orden,id${bloquear ? ' FOR SHARE' : ''}`, [categoria])).rows;
+		return { categoria_id: categoria, conceptos, revision: await revisionPlantilla(categoria, conceptos, this.secretoPlantillas) };
+	}
+	async plantillas(categoria?: unknown): Promise<PlantillaCategoria[]> {
+		const categorias = await this.categorias(true);
+		const id = categoria === undefined ? undefined : idValido(categoria);
+		const conceptos = await this.conceptos();
+		return Promise.all(categorias.filter(c => id === undefined || c.id === id).map(async c => {
+			const activos = conceptos.filter(p => p.categoria_id === c.id && p.activo);
+			return { categoria_id: c.id, conceptos: activos, revision: await revisionPlantilla(c.id, activos, this.secretoPlantillas) };
+		}));
+	}
+	async guardarConcepto(valor: unknown, editar = false): Promise<ConceptoPlantilla> {
+		const b = validarConcepto(valor), id = editar ? idValido(objeto(valor).id) : undefined;
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'plantilla_concepto', accion: editar ? 'update' : 'create', id }, async anterior => {
+			if (anterior && anterior.categoria_id !== b.categoria_id) throw new AppError('El concepto debe conservar su categoría.');
+			const cat = await this.db.query('SELECT activa FROM categorias WHERE id=$1 FOR SHARE', [b.categoria_id]);
+			if (!cat.rows[0]) throw new AppError('Categoría no encontrada.', 400);
+			const values: unknown[] = [b.categoria_id,b.nombre,b.precio_unitario,b.orden,b.activo];
+			if (editar) values.push(id);
+			const r = await this.db.query(editar
+				? `UPDATE plantilla_conceptos SET categoria_id=$1,nombre=$2,precio_unitario=$3,orden=$4,activo=$5,updated_at=NOW() WHERE id=$6 AND (categoria_id,nombre,precio_unitario,orden,activo) IS DISTINCT FROM ($1,$2,$3,$4,$5) RETURNING id`
+				: 'INSERT INTO plantilla_conceptos (categoria_id,nombre,precio_unitario,orden,activo) VALUES ($1,$2,$3,$4,$5) RETURNING id', values);
+			const concepto = (await this.conceptos(b.categoria_id)).find(c => c.id === (r.rows[0]?.id ?? id))!;
+			return { id: concepto.id, resultado: concepto };
+		});
+	}
 	async categorias(soloActivas = false): Promise<Categoria[]> {
 		return (await this.db.query(`SELECT ${categoriaCampos} FROM categorias ${soloActivas ? 'WHERE activa' : ''} ORDER BY nombre, id`)).rows;
 	}
@@ -67,7 +102,8 @@ export class Servicios {
 		 ORDER BY g.fecha DESC,g.id DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, f.limite, f.offset])).rows;
 	}
 	async guardarGasto(valor: unknown, editar = false): Promise<Gasto> {
-		const b = validarGasto(valor), id = editar ? idValido(objeto(valor).id) : undefined;
+		const payload = objeto(valor), b = validarBaseGasto(valor), id = editar ? idValido(payload.id) : undefined;
+		if (payload.detalle_plantilla != null) throw new AppError('El detalle histórico lo determina el servidor.');
 		return mutacionAuditada(this.db, this.contexto, { entidad: 'gasto', accion: editar ? 'update' : 'create', id }, async anterior => {
 			// Serializa una desactivación concurrente. Se permite conservar una
 			// categoría inactiva ya asignada, pero nunca asignarla a otro gasto.
@@ -76,12 +112,35 @@ export class Servicios {
 			if (!cat.rows[0].activa) {
 				if (anterior?.categoria_id !== b.categoria_id) throw new AppError('Selecciona una categoría activa.');
 			}
-			const values: unknown[] = [b.categoria_id,b.descripcion,b.monto,b.fecha,b.pagado_por,b.split_meman,b.split_paya];
+			let monto: string, detalle: DetallePlantilla[] | null = null;
+			const historico = anterior?.detalle_plantilla as DetallePlantilla[] | null | undefined;
+			if (payload.plantilla === undefined && historico) {
+				if (anterior!.categoria_id !== b.categoria_id || (payload.monto !== undefined && importe(payload.monto) !== importe(anterior!.monto))) throw new AppError('Confirma el cambio de categoría o la conversión a monto manual.');
+				monto = importe(anterior!.monto); detalle = historico;
+			} else if (payload.plantilla != null) {
+				const p = objeto(payload.plantilla), seleccion = validarSeleccion(p.conceptos);
+				if (Object.keys(p).some(k => !['modo','conceptos','revision'].includes(k))) throw new AppError('El servidor determina los precios y el detalle de la plantilla.');
+				if (p.modo === 'historico') {
+					if (!historico || anterior!.categoria_id !== b.categoria_id) throw new AppError('El detalle histórico no corresponde a este gasto y categoría.');
+					const calculo = calcularPlantilla(seleccion, historico);
+					const mismos = seleccion.filter(s => s.cantidad > 0);
+					if (mismos.length === historico.length && historico.every(d => mismos.some(s => s.concepto_id === d.concepto_id && s.cantidad === d.cantidad))) {
+						monto = importe(anterior!.monto); detalle = historico;
+					} else { monto = calculo.monto; detalle = calculo.detalle; }
+				} else if (p.modo === 'actual') {
+					if (!cat.rows[0].activa) throw new AppError('Selecciona una categoría activa.');
+					const actual = await this.catalogo(b.categoria_id, true);
+					if (typeof p.revision !== 'string' || p.revision !== actual.revision) throw new AppError('La plantilla cambió. Revisa los precios y confirma el nuevo total antes de guardar.', 409, { codigo: 'plantilla_actualizada', plantilla: actual });
+					const calculo = calcularPlantilla(seleccion, fuenteActual(actual.conceptos));
+					monto = calculo.monto; detalle = calculo.detalle;
+				} else throw new AppError('Modo de plantilla inválido.');
+			} else { monto = importe(payload.monto); }
+			const values: unknown[] = [b.categoria_id,b.descripcion,monto,b.fecha,b.pagado_por,b.split_meman,b.split_paya,detalle === null ? null : JSON.stringify(detalle)];
 			if (editar) values.push(id);
 			const r = await this.db.query(editar
-				? `UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,updated_at=NOW() WHERE id=$8
-				 AND (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya) IS DISTINCT FROM ($1,$2,$3,$4,$5,$6,$7) RETURNING id`
-				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', values);
+				? `UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,detalle_plantilla=$8::jsonb,updated_at=NOW() WHERE id=$9
+				 AND (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla) IS DISTINCT FROM ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id`
+				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id', values);
 			const gasto = await this.gasto(r.rows[0]?.id ?? id);
 			return { id: gasto.id, resultado: gasto };
 		});
@@ -131,6 +190,7 @@ export class Servicios {
 		for (const campo of ['actor','accion','entidad'] as const) if (f[campo]) { values.push(f[campo]); partes.push(`${campo}=$${values.length}`); }
 		const where = partes.length ? `WHERE ${partes.join(' AND ')}` : '';
 		const r = await this.db.query<EventoActividad>(`SELECT id::text,actor,accion,entidad,entidad_id,datos_anteriores,datos_nuevos,origen,
+		 CASE WHEN entidad='plantilla_concepto' THEN (SELECT nombre FROM categorias WHERE id=COALESCE(a.datos_nuevos->>'categoria_id',a.datos_anteriores->>'categoria_id')::integer) END AS categoria_nombre,
 		 to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
 		 FROM public.audit_log a ${where} ORDER BY a.created_at DESC,a.id DESC LIMIT $${values.length+1} OFFSET $${values.length+2}`, [...values,f.limite+1,f.offset]);
 		return { eventos: r.rows.slice(0,f.limite), hay_mas: r.rows.length>f.limite, limite:f.limite, offset:f.offset };

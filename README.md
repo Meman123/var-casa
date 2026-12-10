@@ -60,7 +60,8 @@ Las gráficas son barras simples: categorías en HTML y evolución con Chart.js,
 con valores textuales accesibles. Los ceros de meses sin gastos se derivan del
 historial real. No se incluyen datos de demostración en la aplicación.
 
-Las tablas de negocio son `categorias`, `gastos` y `pagos_saldo`. La versión 1.1
+Las tablas de negocio son `categorias`, `gastos`, `pagos_saldo` y, desde 1.2,
+`plantilla_conceptos`. La versión 1.1
 añade lectura e inserción en la tabla de auditoría existente `public.audit_log`.
 No hay SQL de
 creación, alteración ni migración del esquema. Las categorías se desactivan y
@@ -113,6 +114,103 @@ información del movimiento, origen y fecha/hora en Bogotá. Los estados anterio
 y nuevo se consultan en un detalle desplegable. Permite filtrar y paginar. Es
 estrictamente de lectura; no hay herramientas para modificar o vaciar eventos.
 El trigger inmutable existente no se modifica.
+
+## Versión 1.2: conceptos por categoría
+
+Configuración permite crear, editar, ordenar, desactivar y reactivar conceptos
+desde **Plantilla personalizada** dentro de cada categoría. Es opcional. Al
+crear una categoría, abrir esa sección permite continuar directamente con sus
+conceptos después de guardar la categoría, en la misma pantalla. Cada concepto
+se guarda por separado y tiene su propio evento transaccional. No existe otra
+entidad de plantilla, ni categorías, nombres o precios precargados.
+
+Nuevo gasto muestra automáticamente los conceptos activos de la categoría.
+Los contadores empiezan en cero; el total y la responsabilidad individual se
+actualizan con aritmética exacta. La descripción se genera con las cantidades
+y se puede editar libremente. **Introducir monto manualmente** conserva la
+categoría y guarda `detalle_plantilla = NULL`. Cambiar de categoría descarta
+cantidades previas; al editar un gasto calculado se pide confirmar ese cambio.
+La lista de movimientos conserva su composición: el desglose se consulta al
+abrir la edición del gasto y también dentro del detalle de su auditoría.
+
+`templates.ts` valida conceptos y selecciones y calcula subtotales con `bigint`.
+`services.ts` consulta los precios vigentes bajo bloqueo compartido dentro de
+la transacción del gasto. Solo acepta identificadores y cantidades enteras
+entre 0 y 10.000, sin duplicados, con hasta 100 conceptos por gasto. Excluye
+ceros del detalle y exige total positivo hasta `9999999999.99` COP. Los precios,
+subtotales y el total no se toman del cliente. Un gasto calculado sigue siendo
+un único movimiento financiero; `finance.ts` y las consultas financieras no cambian.
+
+Cada catálogo mostrado lleva una revisión HMAC firmada en el servidor usando
+el `SESSION_SECRET` existente; no se envía ese secreto al navegador. Si cambia
+el catálogo, `POST/PUT /api/gastos` responde **409** con
+`{ error, codigo: "plantilla_actualizada", plantilla: { categoria_id, conceptos, revision } }`.
+No se guarda ni se genera auditoría. La interfaz actualiza precios y total,
+conserva las cantidades todavía disponibles y exige pulsar **Confirmar y
+guardar**. No hay reenvío automático. Si desaparecen todos los conceptos, no
+se convierte silenciosamente a manual: se debe elegir ese modo explícitamente.
+
+Los gastos calculados guardan un snapshot autosuficiente en `detalle_plantilla`:
+`[{ concepto_id, nombre, cantidad, precio_unitario, subtotal }]`. Los importes
+nuevos se almacenan como strings decimales para conservar precisión; también
+se leen snapshots históricos con importes JSON numéricos. No se modifica ningún
+gasto anterior ni se crean eventos históricos.
+
+La edición usa exclusivamente los nombres y precios del snapshot **persistido**,
+aunque los conceptos actuales cambien o se desactiven. Sin cambios de cantidades,
+conserva intactos el monto y el detalle. Al modificar cantidades, recalcula con
+los precios históricos. La conversión manual explícita borra el detalle del
+estado nuevo y conserva el anterior en auditoría. El servidor rechaza detalles
+históricos o precios arbitrarios enviados por el cliente.
+
+Las mutaciones de conceptos reutilizan `mutacionAuditada`, con entidad
+`plantilla_concepto`, acciones `create/update`, actor de sesión y origen `web`.
+Las desactivaciones y reactivaciones son `update`; no hay borrado físico.
+Los cambios inexistentes no actualizan timestamps ni generan eventos. Actividad
+permite filtrar estos conceptos y muestra sus precios, estados y categoría.
+
+### Contratos de plantillas
+
+| Endpoint | Métodos | Uso |
+| --- | --- | --- |
+| `/api/plantilla-conceptos` | GET, POST, PUT | Listar todos, crear y actualizar conceptos; GET admite `categoria_id` |
+| `/api/plantillas` | GET | Proyección de categorías activas y conceptos activos con revisión; admite `categoria_id` |
+| `/api/gastos` | POST, PUT | Admite modo calculado actual, histórico o manual explícito |
+| `/api/actividad` | GET | Añade filtro `entidad=plantilla_concepto` |
+
+Concepto: `{ categoria_id, nombre, precio_unitario, orden, activo }`; PUT añade
+`id`. `orden` es entero entre 0 y 2147483647. Desactivar/reactivar se hace con
+PUT y `activo: false/true`, conservando los demás campos. Un concepto conserva
+siempre su categoría. No hay endpoint DELETE de conceptos.
+
+El cuerpo habitual del gasto añade una de estas variantes:
+
+```json
+{ "plantilla": { "modo": "actual", "revision": "revision-devuelta-por-el-servidor", "conceptos": [{ "concepto_id": 123, "cantidad": 2 }] } }
+```
+
+```json
+{ "plantilla": { "modo": "historico", "conceptos": [{ "concepto_id": 123, "cantidad": 3 }] } }
+```
+
+```json
+{ "plantilla": null, "monto": "12000.00" }
+```
+
+`historico` solo se admite en PUT sobre un gasto calculado con la misma
+categoría; los IDs deben existir en su detalle persistido. `actual` usa el
+catálogo vigente de una categoría activa y permite sustituir explícitamente
+un detalle anterior. `monto` no determina el total en los modos calculados.
+Omitir `plantilla` conserva compatibilidad: un gasto manual sigue siendo manual;
+en uno histórico conserva monto y detalle si no cambian categoría ni importe.
+Cambiar estos últimos requiere un modo explícito. No enviar `detalle_plantilla`
+como entrada: se recibe solamente como parte del gasto guardado.
+
+No hay secretos ni bindings nuevos, ni migraciones. Se mantienen las sesiones
+individuales existentes. El rol de Hyperdrive debe tener SELECT/INSERT/UPDATE
+sobre `plantilla_conceptos` y acceso a su identity, además de los permisos
+existentes sobre gastos y auditoría. Los permisos se revisan manualmente; esta
+versión no ejecuta cambios de esquema ni permisos.
 
 ## Finanzas y periodos
 
@@ -271,7 +369,7 @@ Cloudflare autenticado y que Windows permita ejecutar `workerd.exe`.
 | `/api/actividad` | GET | Historial de auditoría privado, de solo lectura |
 
 `GET /api/actividad` acepta `actor=meman|paya`,
-`accion=create|update|delete`, `entidad=gasto|transferencia|categoria`,
+`accion=create|update|delete`, `entidad=gasto|transferencia|categoria|plantilla_concepto`,
 `limite` (1–100, por defecto 25) y `offset` (por defecto 0). Los filtros
 vacíos se omiten. Responde `{ eventos, limite, offset, hay_mas }`, con un orden
 estable por `created_at DESC, id DESC`. El ID BIGINT se devuelve como string.
@@ -359,14 +457,12 @@ vacíos. Genera capturas en `.astro/ui-review/` (ignorado por Git). Usa Chrome
 en la ruta habitual de Windows; `CHROME_PATH` permite indicar otro ejecutable.
 Esta comprobación no sustituye una integración con Cloudflare y el VPS.
 
-**La versión 1.1 no se ha desplegado.** La versión anterior ya funciona en
+**La versión 1.2 no se ha desplegado desde esta sesión.** La versión 1.1 ya funciona en
 `https://casa.yieldworks.com.co`. Cuando decidas actualizar, desde la raíz del
 repositorio y la cuenta Cloudflare correspondiente:
 
 ```sh
 npx wrangler login
-npx wrangler secret put MEMAN_PASSWORD
-npx wrangler secret put PAYA_PASSWORD
 npm test
 npm run check
 npm run build
@@ -380,7 +476,9 @@ los bindings de la configuración generada. Configurar los secretos para el
 mismo Worker y cuenta. En PowerShell se puede usar `npm.cmd` y `npx.cmd`.
 No cambiar el dominio, Hyperdrive ni el `SESSION_SECRET` existente. Si este
 último no existiera, configurarlo con `npx wrangler secret put SESSION_SECRET`.
-No ejecutar migraciones ni reconstruir la tabla de auditoría.
+No ejecutar migraciones ni reconstruir tablas. La base ya contiene
+`plantilla_conceptos`, `gastos.detalle_plantilla` y la entidad de auditoría
+`plantilla_concepto`. No hay secretos nuevos que configurar para 1.2.
 
 El rol PostgreSQL de Hyperdrive debe tener SELECT e INSERT sobre la tabla
 `public.audit_log` existente y permiso para su identity, además de los permisos
@@ -388,11 +486,24 @@ de negocio actuales. Si faltan permisos de auditoría, una mutación fallará y 
 revertirá; no continuará sin auditar. Verificar esos permisos manualmente antes
 de la actualización, sin otorgar UPDATE/DELETE/TRUNCATE al historial.
 
-Después de desplegar, comprobar el login de ambos, la identidad en Configuración,
-la invalidación de cookies antiguas y una creación/modificación/eliminación con
-su evento en Actividad. Confirmar que el saldo y los resúmenes se conservan.
-Solo después de validar se puede retirar `APP_PASSWORD` manualmente. Esta sesión
+Después de desplegar, crear los conceptos deseados manualmente desde
+Configuración y comprobar un gasto calculado, uno manual y la edición histórica
+tras modificar un precio. Verificar los eventos de conceptos y gastos en
+Actividad. Confirmar que el saldo, resúmenes y login de ambos se conservan.
+Esta sesión
 no configura secretos remotos ni publica el Worker.
+
+## Archivos de la versión 1.2
+
+Creado: `src/lib/{templates,template-revision,expense-template}.ts`,
+`src/components/{CamposPlantilla,EditorConceptos}.astro`,
+`src/pages/api/{plantilla-conceptos,plantillas}.ts` y `tests/templates.test.ts`.
+
+Modificado: `src/lib/{types,validation,services,audit,activity,db,errors,http,client}.ts`,
+`src/components/{FormularioGasto,FormularioCategoria,EventoActividad}.astro`,
+`src/pages/{configuracion,actividad}/index.astro`, ambas páginas del formulario
+de gastos, `tests/{access.test.ts,ui-browser.mjs,helpers/audit-client.ts}`,
+`README.md`, `AGENTS.md` y `CLAUDE.md`. Sin dependencias nuevas.
 
 ## Archivos de la versión 1.1
 
@@ -442,22 +553,22 @@ Los archivos Repomix del usuario se han conservado tal como estaban al comenzar.
 
 ## Estado de validación y pendientes
 
-- 63 pruebas pasan, conservando las 32 anteriores. `astro check`: 0 errores,
+- 88 pruebas pasan, conservando las 63 anteriores. `astro check`: 0 errores,
   warnings o hints.
 - Build SSR de Cloudflare completado. Auditoría tras actualizar dependencias
   compatibles: 0 vulnerabilidades reportadas.
 - `wrangler deploy --dry-run` completado: paquete válido y bindings
   `HYPERDRIVE`, `LOGIN_LIMITER` y `ASSETS` reconocidos. Sin publicación.
-- Comprobación de UI con fixtures locales y Chrome: 40 combinaciones de
+- Comprobación de UI con fixtures locales y Chrome: 48 combinaciones de
   pantalla/ancho sin desbordamientos, además de pruebas de interacción.
 - No quedan dependencias funcionales del intermediario anterior ni referencias
   a las estructuras SQL retiradas en `src/`.
-- **Pendiente de integración real de 1.1**: Windows bloquea `workerd.exe`
+- **Pendiente de integración real de 1.2**: Windows bloquea `workerd.exe`
   por Control de aplicaciones. No se ha intentado solucionar otra vez ese
   bloqueo. Las pruebas usan Web Crypto real, middleware/endpoints con bindings
   simulados y un cliente pg simulado con rollback; no validan ejecución de SQL,
   permisos ni bloqueos concurrentes contra el VPS real. La comprobación de
   navegador usa únicamente fixtures de prueba, sin acceso a producción.
 - Para terminar esa comprobación, usar un entorno que permita ejecutar el
-  runtime de Cloudflare, configurar los secretos individuales, autenticar Wrangler y
+  runtime de Cloudflare, conservar los secretos individuales, autenticar Wrangler y
   arrancar con los comandos anteriores. No hay migraciones que ejecutar.

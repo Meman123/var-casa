@@ -53,7 +53,8 @@ En desarrollo local, los secretos se definen en `.dev.vars` (no se commitea). En
 - `src/pages/api/`: endpoints que llaman a los servicios internos. No exponer secretos al navegador.
 
 ### Reglas de negocio
-- Tablas de negocio: `categorias`, `gastos` y `pagos_saldo`. Auditoría existente en `public.audit_log`, solo SELECT/INSERT; no modificar su estructura ni trigger inmutable. Los meses son filtros de fecha, sin estados ni cierre.
+- Tablas de negocio: `categorias`, `gastos`, `pagos_saldo` y `plantilla_conceptos`. Auditoría existente en `public.audit_log`, solo SELECT/INSERT; no modificar su estructura ni trigger inmutable. Los meses son filtros de fecha, sin estados ni cierre.
+- Plantillas 1.2: conceptos genéricos por categoría, sin entidad adicional. `templates.ts` calcula con centavos bigint; el servidor consulta precios vigentes y exige revisión HMAC del catálogo (`SESSION_SECRET`) antes de crear un gasto calculado. Un cambio devuelve 409 y exige confirmación, sin guardar. La edición usa exclusivamente precios históricos persistidos en `gastos.detalle_plantilla`; modo manual explícito guarda NULL. Auditoría de conceptos como `plantilla_concepto` con create/update; desactivar/reactivar es update. No crear datos iniciales ni ejecutar migraciones.
 - Cada mutación y su auditoría deben usar la misma transacción y conexión mediante `audit.ts`. Snapshots completos desde PostgreSQL y bloqueo de fila antes de editar/eliminar. Sin cambios efectivos, sin evento. Actor y origen se obtienen en el servidor; nunca del payload.
 - Saldo global independiente del mes; separar desembolsos, responsabilidades y transferencias.
 - Importes como strings decimales, cálculos en céntimos `bigint` y redondeo half-up por gasto. Ver `finance.ts` y README.

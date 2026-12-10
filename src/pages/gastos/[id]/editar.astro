@@ -4,14 +4,15 @@ import FormularioGasto from '../../../components/FormularioGasto.astro';
 import ErrorBanner from '../../../components/ErrorBanner.astro';
 import { conServicios } from '../../../lib/db';
 import { errorPublico } from '../../../lib/errors';
-import type { Categoria, Gasto } from '../../../lib/types';
+import type { Categoria, Gasto, PlantillaCategoria } from '../../../lib/types';
 import Icono from '../../../components/Icono.astro';
 import { rutaRegreso } from '../../../lib/ui';
 const volver=rutaRegreso(Astro.url.searchParams.get('volver'),'/movimientos');
-let categorias: Categoria[] = [], gasto: Gasto | undefined, error;
+let categorias: Categoria[] = [], plantillas: PlantillaCategoria[] = [], gasto: Gasto | undefined, error;
 try {
-	const datos = await conServicios(async api => ({ gasto: await api.gasto(Astro.params.id), categorias: await api.categorias() }));
+	const datos = await conServicios(async api => ({ gasto: await api.gasto(Astro.params.id), categorias: await api.categorias(), plantillas: await api.plantillas() }));
 	gasto = datos.gasto;
+	plantillas = datos.plantillas;
 	categorias = datos.categorias.filter(c => c.activa || c.id === gasto!.categoria_id);
 } catch (e) { const publico = errorPublico(e); error = publico.error; Astro.response.status = publico.status; }
 ---
@@ -19,5 +20,5 @@ try {
 	<a class="volver" href={volver}><Icono nombre="izquierda" tamano={17} />Volver a los movimientos</a>
 	<div class="pagina-cabecera"><div><p class="sobre-titulo">Ajustar los detalles</p><h1>Editar gasto</h1></div></div>
 	{error && <ErrorBanner mensaje={error} />}
-	{!error && gasto && <FormularioGasto categorias={categorias} gasto={gasto} mes={gasto.fecha.slice(0,7)} />}
+	{!error && gasto && <FormularioGasto categorias={categorias} plantillas={plantillas} gasto={gasto} mes={gasto.fecha.slice(0,7)} />}
 </div></BaseLayout>

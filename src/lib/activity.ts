@@ -13,6 +13,13 @@ const descripcion = (datos: Record<string,unknown>) => String(datos.descripcion 
 
 export function describirActividad(evento: EventoActividad): string {
 	const antes = evento.datos_anteriores ?? {}, ahora = evento.datos_nuevos ?? {}, datos = evento.datos_nuevos ?? antes;
+	if (evento.entidad==='plantilla_concepto') {
+		if (evento.accion==='create') return `añadió el concepto “${datos.nombre}” por ${importe(datos.precio_unitario)} a ${evento.categoria_nombre ? `“${evento.categoria_nombre}”` : `la categoría #${datos.categoria_id}`}.`;
+		if (antes.activo===true && ahora.activo===false) return `desactivó el concepto “${datos.nombre}”.`;
+		if (antes.activo===false && ahora.activo===true) return `reactivó el concepto “${datos.nombre}”.`;
+		if (String(antes.precio_unitario)!==String(ahora.precio_unitario)) return `cambió el precio de “${datos.nombre}” de ${importe(antes.precio_unitario)} a ${importe(ahora.precio_unitario)}.`;
+		return `actualizó el concepto “${datos.nombre}”.`;
+	}
 	if (evento.entidad==='categoria') {
 		if (evento.accion==='create') return `creó la categoría “${datos.nombre}”.`;
 		if (evento.accion==='delete') return `eliminó la categoría “${datos.nombre}”.`;
@@ -31,14 +38,15 @@ export function describirActividad(evento: EventoActividad): string {
 export const camposActividad: Record<string,string> = {
 	id:'Identificador', categoria_id:'Categoría', nombre:'Nombre', icono:'Icono', color:'Color', activa:'Activa',
 	descripcion:'Descripción', monto:'Monto', fecha:'Fecha', pagado_por:'Pagó', split_meman:'Responsabilidad de Meman', split_paya:'Responsabilidad de Paula',
-	de_quien:'Transfiere', a_quien:'Recibe', created_at:'Creado', updated_at:'Actualizado',
+	de_quien:'Transfiere', a_quien:'Recibe', created_at:'Creado', updated_at:'Actualizado', precio_unitario:'Precio unitario', orden:'Orden', activo:'Activo', detalle_plantilla:'Conceptos',
 };
 export function valorActividad(campo: string, valor: unknown): string {
 	if (valor===null || valor===undefined) return '—';
-	if (campo==='monto') return importe(valor);
+	if (campo==='monto' || campo==='precio_unitario') return importe(valor);
 	if (campo==='pagado_por') return valor==='conjunto' ? 'Ambos' : persona(valor);
 	if (campo==='de_quien' || campo==='a_quien') return persona(valor);
-	if (campo==='activa') return valor ? 'Sí' : 'No';
+	if (campo==='activa' || campo==='activo') return valor ? 'Sí' : 'No';
+	if (campo==='detalle_plantilla' && Array.isArray(valor)) return valor.map(d => `${d.cantidad} × ${d.nombre} (${importe(d.precio_unitario)} / unidad): ${importe(d.subtotal)}`).join('; ');
 	if (campo.startsWith('split_')) return `${Number(valor).toLocaleString('es-CO',{maximumFractionDigits:2})}%`;
 	if (campo==='categoria_id') return `#${valor}`;
 	if (typeof valor==='string' && (campo==='created_at' || campo==='updated_at')) return `${fechaActividad(valor)}, ${horaActividad(valor)}`;

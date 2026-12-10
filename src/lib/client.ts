@@ -1,5 +1,9 @@
 import { navigate } from 'astro:transitions/client';
 import { rutaRegreso } from './ui';
+import type { PlantillaCategoria } from './types';
+export class ErrorSolicitud extends Error {
+	constructor(message: string, public codigo?: string, public plantilla?: PlantillaCategoria) { super(message); }
+}
 
 export function alCargar<T extends Element>(selector: string, iniciar: (elemento: T) => void) {
 	const iniciados = new WeakSet<Element>();
@@ -15,7 +19,7 @@ export async function solicitar<T>(url: string, method: string, cuerpo?: unknown
 	try { response = await fetch(url, { method, headers: cuerpo === undefined ? undefined : { 'Content-Type': 'application/json' }, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) }); }
 	catch { throw new Error('No pudimos conectar. Revisa tu conexión e intenta de nuevo.'); }
 	const data = await response.json().catch(() => ({}));
-	if (!response.ok) throw new Error(response.status === 401 && url !== '/api/login' ? 'Tu sesión terminó. Inicia sesión de nuevo.' : data.error ?? 'No pudimos completar la operación. Intenta de nuevo.');
+	if (!response.ok) throw new ErrorSolicitud(response.status === 401 && url !== '/api/login' ? 'Tu sesión terminó. Inicia sesión de nuevo.' : data.error ?? 'No pudimos completar la operación. Intenta de nuevo.', data.codigo, data.plantilla);
 	return data as T;
 }
 export function ocupado(form: HTMLFormElement, valor: boolean) {

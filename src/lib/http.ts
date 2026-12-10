@@ -35,6 +35,6 @@ export function endpoint(trabajo: (api: Servicios, context: APIContext, cuerpo: 
 			const contexto = contextoWeb(context.locals.session);
 			const cuerpo = conCuerpo ? await leerJson(context.request) : undefined;
 			return json(await conServicios(api => trabajo(api, context, cuerpo), contexto), status);
-		} catch (error) { const e = errorPublico(error); return json({ error: e.error }, e.status); }
+		} catch (error) { const e = errorPublico(error); return json({ error: e.error, ...e.detalles }, e.status); }
 	};
 }

@@ -3,12 +3,13 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Icono from '../../components/Icono.astro';
 import IconoCategoria from '../../components/IconoCategoria.astro';
 import FormularioCategoria from '../../components/FormularioCategoria.astro';
+import EditorConceptos from '../../components/EditorConceptos.astro';
 import ErrorBanner from '../../components/ErrorBanner.astro';
 import { conServicios } from '../../lib/db';
 import { errorPublico } from '../../lib/errors';
-import type { Categoria } from '../../lib/types';
-let categorias: Categoria[] = [], error;
-try { categorias=await conServicios(api => api.categorias()); }
+import type { Categoria, ConceptoPlantilla } from '../../lib/types';
+let categorias: Categoria[] = [], conceptos: ConceptoPlantilla[] = [], error;
+try { ({ categorias, conceptos } = await conServicios(async api => ({ categorias: await api.categorias(), conceptos: await api.conceptos() }))); }
 catch (e) { const publico=errorPublico(e); error=publico.error; Astro.response.status=publico.status; }
 const activas=categorias.filter(c => c.activa), inactivas=categorias.filter(c => !c.activa);
 const persona = Astro.locals.session?.autenticado ? Astro.locals.session.persona : null;
@@ -18,8 +19,8 @@ const persona = Astro.locals.session?.autenticado ? Astro.locals.session.persona
 	<div class="pagina-cabecera"><div><p class="sobre-titulo">A su manera</p><h1>Configuración</h1><p class="bajada">Un lugar para cada gasto.</p></div><a href="#nueva-categoria" class="boton boton-secundario"><Icono nombre="mas" tamano={17} />Nueva categoría</a></div>
 	{error && <ErrorBanner mensaje={error} />}
 	{!error && <div class="columnas-config"><section class="categorias-lista"><div class="seccion-cabecera"><h2>Sus categorías</h2><span class="ayuda">{activas.length} activas</span></div>
-		{activas.length ? activas.map(c => <details class="categoria-detalle"><summary><IconoCategoria icono={c.icono} color={c.color} /><span>{c.nombre}</span><Icono nombre="editar" tamano={16} /></summary><FormularioCategoria categoria={c} /></details>) : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="vacio" /></span><h3>Empiecen por una categoría</h3><p>Creen una para poder registrar su primer gasto.</p></div>}
-		{inactivas.length>0 && <details class="inactivas"><summary>Categorías inactivas <span>{inactivas.length}</span></summary><p class="ayuda">Sus gastos se conservan. Puedes volver a activarlas al editar.</p>{inactivas.map(c => <details class="categoria-detalle"><summary><IconoCategoria icono={c.icono} color={c.color} /><span>{c.nombre}</span><Icono nombre="editar" tamano={16} /></summary><FormularioCategoria categoria={c} /></details>)}</details>}
+		{activas.length ? activas.map(c => <details class="categoria-detalle" open={Astro.url.searchParams.get('categoria')===String(c.id)}><summary><IconoCategoria icono={c.icono} color={c.color} /><span>{c.nombre}</span><Icono nombre="editar" tamano={16} /></summary><FormularioCategoria categoria={c} /><EditorConceptos categoria={c} conceptos={conceptos.filter(p => p.categoria_id===c.id)} abierto={Astro.url.searchParams.get('categoria')===String(c.id) && Astro.url.searchParams.has('plantilla')} /></details>) : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="vacio" /></span><h3>Empiecen por una categoría</h3><p>Creen una para poder registrar su primer gasto.</p></div>}
+		{inactivas.length>0 && <details class="inactivas" open={inactivas.some(c => String(c.id)===Astro.url.searchParams.get('categoria'))}><summary>Categorías inactivas <span>{inactivas.length}</span></summary><p class="ayuda">Sus gastos se conservan. Puedes volver a activarlas al editar.</p>{inactivas.map(c => <details class="categoria-detalle" open={Astro.url.searchParams.get('categoria')===String(c.id)}><summary><IconoCategoria icono={c.icono} color={c.color} /><span>{c.nombre}</span><Icono nombre="editar" tamano={16} /></summary><FormularioCategoria categoria={c} /><EditorConceptos categoria={c} conceptos={conceptos.filter(p => p.categoria_id===c.id)} abierto={Astro.url.searchParams.get('categoria')===String(c.id) && Astro.url.searchParams.has('plantilla')} /></details>)}</details>}
 	</section><section id="nueva-categoria" class="nueva-categoria tarjeta"><h2>Nueva categoría</h2><p class="bajada">Nombre, icono y un toque de color.</p><FormularioCategoria /></section></div>}
 	<section class="sesion"><div><h2>Hasta la próxima</h2>{persona && <p class="ayuda identidad-sesion">Sesión de <strong class:list={{ meman:persona==='meman', paula:persona==='paya' }}>{persona==='meman' ? 'Meman' : 'Paula'}</strong></p>}<p class="ayuda">Cierra la sesión si este dispositivo es compartido.</p></div><form action="/api/logout" method="post" id="form-logout"><button class="boton boton-secundario" type="submit"><Icono nombre="salir" tamano={18} />Cerrar sesión</button></form></section>
 </div></BaseLayout>
