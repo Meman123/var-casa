@@ -1,8 +1,9 @@
 import type pg from 'pg';
 import { AppError } from './errors.ts';
+import { mutacionAuditada } from './audit.ts';
 import { calcularSaldo, calcularTotales, type GrupoGasto, type GrupoTransferencia } from './finance.ts';
 import { filtros, idValido, mesValido, objeto, validarCategoria, validarGasto, validarTransferencia } from './validation.ts';
-import type { Categoria, Distribucion, Filtros, Gasto, Movimiento, Periodo, Transferencia } from './types.ts';
+import type { Categoria, ContextoOperacion, Distribucion, EventoActividad, Filtros, FiltrosActividad, Gasto, Movimiento, PaginaActividad, Periodo, Transferencia } from './types.ts';
 
 const categoriaCampos = `id, nombre, COALESCE(icono, 'tag') AS icono, COALESCE(color, '#0f9d71') AS color, activa`;
 const gastoCampos = `g.id, g.categoria_id, c.nombre AS categoria_nombre, COALESCE(c.icono, 'tag') AS icono,
@@ -29,25 +30,31 @@ function condiciones(f: Filtros, alias: 'g' | 'p') {
 }
 
 export class Servicios {
-	constructor(private db: pg.Client) {}
+	constructor(private db: pg.Client, private contexto?: ContextoOperacion) {}
 	async categorias(soloActivas = false): Promise<Categoria[]> {
 		return (await this.db.query(`SELECT ${categoriaCampos} FROM categorias ${soloActivas ? 'WHERE activa' : ''} ORDER BY nombre, id`)).rows;
 	}
 	async guardarCategoria(valor: unknown, editar = false): Promise<Categoria> {
 		const b = validarCategoria(valor);
-		const values: unknown[] = [b.nombre, b.icono, b.color, b.activa];
-		if (editar) values.push(idValido(objeto(valor).id));
-		const sql = editar
-			? `UPDATE categorias SET nombre=$1, icono=$2, color=$3, activa=$4 WHERE id=$5 RETURNING ${categoriaCampos}`
-			: `INSERT INTO categorias (nombre,icono,color,activa) VALUES ($1,$2,$3,$4) RETURNING ${categoriaCampos}`;
-		const r = await this.db.query(sql, values);
-		if (!r.rows[0]) throw new AppError('Categoría no encontrada.', 404);
-		return r.rows[0];
+		const id = editar ? idValido(objeto(valor).id) : undefined;
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'categoria', accion: editar ? 'update' : 'create', id }, async () => {
+			const values: unknown[] = [b.nombre, b.icono, b.color, b.activa];
+			if (editar) values.push(id);
+			const r = await this.db.query(editar
+				? `UPDATE categorias SET nombre=$1, icono=$2, color=$3, activa=$4 WHERE id=$5
+				 AND (nombre,icono,color,activa) IS DISTINCT FROM ($1,$2,$3,$4) RETURNING ${categoriaCampos}`
+				: `INSERT INTO categorias (nombre,icono,color,activa) VALUES ($1,$2,$3,$4) RETURNING ${categoriaCampos}`, values);
+			const categoria: Categoria = r.rows[0] ?? (await this.db.query(`SELECT ${categoriaCampos} FROM categorias WHERE id=$1`, [id])).rows[0];
+			return { id: categoria.id, resultado: categoria };
+		});
 	}
-	async desactivarCategoria(id: unknown) {
-		const r = await this.db.query(`UPDATE categorias SET activa=FALSE WHERE id=$1 RETURNING ${categoriaCampos}`, [idValido(id)]);
-		if (!r.rows[0]) throw new AppError('Categoría no encontrada.', 404);
-		return r.rows[0] as Categoria;
+	async desactivarCategoria(valor: unknown): Promise<Categoria> {
+		const id = idValido(valor);
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'categoria', accion: 'update', id }, async () => {
+			const r = await this.db.query(`UPDATE categorias SET activa=FALSE WHERE id=$1 AND activa IS DISTINCT FROM FALSE RETURNING ${categoriaCampos}`, [id]);
+			const categoria: Categoria = r.rows[0] ?? (await this.db.query(`SELECT ${categoriaCampos} FROM categorias WHERE id=$1`, [id])).rows[0];
+			return { id, resultado: categoria };
+		});
 	}
 	async gasto(id: unknown): Promise<Gasto> {
 		const r = await this.db.query(`SELECT ${gastoCampos} FROM gastos g JOIN categorias c ON c.id=g.categoria_id WHERE g.id=$1`, [idValido(id)]);
@@ -61,34 +68,31 @@ export class Servicios {
 	}
 	async guardarGasto(valor: unknown, editar = false): Promise<Gasto> {
 		const b = validarGasto(valor), id = editar ? idValido(objeto(valor).id) : undefined;
-		await this.db.query('BEGIN');
-		try {
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'gasto', accion: editar ? 'update' : 'create', id }, async anterior => {
 			// Serializa una desactivación concurrente. Se permite conservar una
 			// categoría inactiva ya asignada, pero nunca asignarla a otro gasto.
-			if (editar) {
-				const actual = await this.db.query('SELECT categoria_id FROM gastos WHERE id=$1 FOR UPDATE', [id]);
-				if (!actual.rows[0]) throw new AppError('Gasto no encontrado.', 404);
-			}
 			const cat = await this.db.query('SELECT activa FROM categorias WHERE id=$1 FOR SHARE', [b.categoria_id]);
 			if (!cat.rows[0]) throw new AppError('Categoría no encontrada.', 400);
 			if (!cat.rows[0].activa) {
-				const anterior = editar ? await this.db.query('SELECT categoria_id FROM gastos WHERE id=$1', [id]) : null;
-				if (anterior?.rows[0]?.categoria_id !== b.categoria_id) throw new AppError('Selecciona una categoría activa.');
+				if (anterior?.categoria_id !== b.categoria_id) throw new AppError('Selecciona una categoría activa.');
 			}
 			const values: unknown[] = [b.categoria_id,b.descripcion,b.monto,b.fecha,b.pagado_por,b.split_meman,b.split_paya];
 			if (editar) values.push(id);
 			const r = await this.db.query(editar
-				? 'UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,updated_at=NOW() WHERE id=$8 RETURNING id'
+				? `UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,updated_at=NOW() WHERE id=$8
+				 AND (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya) IS DISTINCT FROM ($1,$2,$3,$4,$5,$6,$7) RETURNING id`
 				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', values);
-			const gasto = await this.gasto(r.rows[0].id);
-			await this.db.query('COMMIT');
-			return gasto;
-		} catch (error) { await this.db.query('ROLLBACK').catch(() => {}); throw error; }
+			const gasto = await this.gasto(r.rows[0]?.id ?? id);
+			return { id: gasto.id, resultado: gasto };
+		});
 	}
-	async eliminarGasto(id: unknown) {
-		const r = await this.db.query('DELETE FROM gastos WHERE id=$1 RETURNING id', [idValido(id)]);
-		if (!r.rows[0]) throw new AppError('Gasto no encontrado.', 404);
-		return r.rows[0] as { id: number };
+	async eliminarGasto(valor: unknown) {
+		const id = idValido(valor);
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'gasto', accion: 'delete', id }, async () => {
+			const r = await this.db.query('DELETE FROM gastos WHERE id=$1 RETURNING id', [id]);
+			if (!r.rows[0]) throw new AppError('Gasto no encontrado.', 404);
+			return { id, resultado: r.rows[0] as { id: number } };
+		});
 	}
 	async transferencia(id: unknown): Promise<Transferencia> {
 		const r = await this.db.query(`SELECT ${pagoCampos} FROM pagos_saldo WHERE id=$1`, [idValido(id)]);
@@ -102,18 +106,34 @@ export class Servicios {
 	}
 	async guardarTransferencia(valor: unknown, editar = false): Promise<Transferencia> {
 		const b = validarTransferencia(valor);
-		const values: unknown[] = [b.de_quien,b.a_quien,b.monto,b.fecha,b.descripcion];
-		if (editar) values.push(idValido(objeto(valor).id));
-		const r = await this.db.query(editar
-			? `UPDATE pagos_saldo SET de_quien=$1,a_quien=$2,monto=$3,fecha=$4,descripcion=$5 WHERE id=$6 RETURNING ${pagoCampos}`
-			: `INSERT INTO pagos_saldo (de_quien,a_quien,monto,fecha,descripcion) VALUES ($1,$2,$3,$4,$5) RETURNING ${pagoCampos}`, values);
-		if (!r.rows[0]) throw new AppError('Transferencia no encontrada.', 404);
-		return r.rows[0];
+		const id = editar ? idValido(objeto(valor).id) : undefined;
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'transferencia', accion: editar ? 'update' : 'create', id }, async () => {
+			const values: unknown[] = [b.de_quien,b.a_quien,b.monto,b.fecha,b.descripcion];
+			if (editar) values.push(id);
+			const r = await this.db.query(editar
+				? `UPDATE pagos_saldo SET de_quien=$1,a_quien=$2,monto=$3,fecha=$4,descripcion=$5 WHERE id=$6
+				 AND (de_quien,a_quien,monto,fecha,descripcion) IS DISTINCT FROM ($1,$2,$3,$4,$5) RETURNING ${pagoCampos}`
+				: `INSERT INTO pagos_saldo (de_quien,a_quien,monto,fecha,descripcion) VALUES ($1,$2,$3,$4,$5) RETURNING ${pagoCampos}`, values);
+			const transferencia: Transferencia = r.rows[0] ?? await this.transferencia(id);
+			return { id: transferencia.id, resultado: transferencia };
+		});
 	}
-	async eliminarTransferencia(id: unknown) {
-		const r = await this.db.query('DELETE FROM pagos_saldo WHERE id=$1 RETURNING id', [idValido(id)]);
-		if (!r.rows[0]) throw new AppError('Transferencia no encontrada.', 404);
-		return r.rows[0] as { id: number };
+	async eliminarTransferencia(valor: unknown) {
+		const id = idValido(valor);
+		return mutacionAuditada(this.db, this.contexto, { entidad: 'transferencia', accion: 'delete', id }, async () => {
+			const r = await this.db.query('DELETE FROM pagos_saldo WHERE id=$1 RETURNING id', [id]);
+			if (!r.rows[0]) throw new AppError('Transferencia no encontrada.', 404);
+			return { id, resultado: r.rows[0] as { id: number } };
+		});
+	}
+	async actividad(f: FiltrosActividad): Promise<PaginaActividad> {
+		const partes: string[] = [], values: unknown[] = [];
+		for (const campo of ['actor','accion','entidad'] as const) if (f[campo]) { values.push(f[campo]); partes.push(`${campo}=$${values.length}`); }
+		const where = partes.length ? `WHERE ${partes.join(' AND ')}` : '';
+		const r = await this.db.query<EventoActividad>(`SELECT id::text,actor,accion,entidad,entidad_id,datos_anteriores,datos_nuevos,origen,
+		 to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+		 FROM public.audit_log a ${where} ORDER BY a.created_at DESC,a.id DESC LIMIT $${values.length+1} OFFSET $${values.length+2}`, [...values,f.limite+1,f.offset]);
+		return { eventos: r.rows.slice(0,f.limite), hay_mas: r.rows.length>f.limite, limite:f.limite, offset:f.offset };
 	}
 	async resumen(mes: string) {
 		const f = filtros(new URLSearchParams({ mes: mesValido(mes) }));

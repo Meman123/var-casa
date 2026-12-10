@@ -31,8 +31,9 @@ registerHooks({
 	load(url,context,next) {
 		if (/\/db_[^/]+\.mjs$/.test(url)) {
 			const original=readFileSync(new URL(url),'utf8');
-			assert.ok(original.includes('return conBaseDatos((db) => trabajo(new Servicios(db)));'),'El build cambió; revisar el adaptador de pruebas.');
-			return {format:'module',source:original.replace('return conBaseDatos((db) => trabajo(new Servicios(db)));','return trabajo(globalThis.__uiApi);'),shortCircuit:true};
+			const llamada='return conBaseDatos((db) => trabajo(new Servicios(db, contexto)));';
+			assert.ok(original.includes(llamada),'El build cambió; revisar el adaptador de pruebas.');
+			return {format:'module',source:original.replace(llamada,'return trabajo(globalThis.__uiApi);'),shortCircuit:true};
 		}
 		return next(url,context);
 	}
@@ -41,11 +42,19 @@ const categorias=[{id:1,nombre:'Mercado',icono:'shopping-cart',color:'#256d50',a
 let gastos=[{id:1,categoria_id:1,categoria_nombre:'Mercado',icono:'shopping-cart',color:'#256d50',descripcion:'Mercado de la semana',monto:'180000.00',fecha:'2026-12-09',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'},{id:2,categoria_id:2,categoria_nombre:'Comida fuera',icono:'utensils',color:'#a0533d',descripcion:'Almuerzo del domingo',monto:'85000.00',fecha:'2026-12-08',pagado_por:'paya',split_meman:'30.00',split_paya:'70.00'},{id:3,categoria_id:3,categoria_nombre:'Servicios',icono:'bulb',color:'#476cad',descripcion:'Internet de la casa',monto:'120000.00',fecha:'2026-12-06',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'}];
 let pagos=[{id:1,de_quien:'paya',a_quien:'meman',monto:'20000.00',fecha:'2026-12-07',descripcion:'Abono de la semana'}];
 const calls=[];
+const actividad=[
+	{id:'9007199254740999',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,datos_anteriores:null,datos_nuevos:{...gastos[0],created_at:'2026-12-10T15:30:00Z',updated_at:'2026-12-10T15:30:00Z'},origen:'web',created_at:'2026-12-10T15:30:00Z'},
+	{id:'9007199254740998',actor:'meman',accion:'update',entidad:'gasto',entidad_id:2,datos_anteriores:{...gastos[1],monto:'35000.00'},datos_nuevos:{...gastos[1],monto:'40000.00'},origen:'web',created_at:'2026-12-10T14:00:00Z'},
+	{id:'9007199254740997',actor:'paya',accion:'update',entidad:'categoria',entidad_id:3,datos_anteriores:{...categorias[2],created_at:'2026-12-01T15:00:00Z'},datos_nuevos:{...categorias[2],activa:false,created_at:'2026-12-01T15:00:00Z'},origen:'web',created_at:'2026-12-10T03:15:00Z'},
+	{id:'9007199254740996',actor:'paya',accion:'delete',entidad:'transferencia',entidad_id:1,datos_anteriores:{...pagos[0],created_at:'2026-12-01T15:00:00Z'},datos_nuevos:null,origen:'web',created_at:'2026-12-09T21:00:00Z'},
+];
+for(let i=0;i<24;i++)actividad.push({...actividad[0],id:String(9007199254740900n-BigInt(i)),created_at:'2026-12-08T15:00:00Z'});
 const filtro=(data,f={})=>data.filter(g=>(!f.desde||g.fecha>=f.desde)&&(!f.hasta||g.fecha<=f.hasta)&&(!f.categoria_id||g.categoria_id===f.categoria_id)&&(!f.pagado_por||(g.pagado_por??g.de_quien)===f.pagado_por)).slice(f.offset??0,(f.offset??0)+(f.limite??100));
 function api(empty=false) {
 	const g=empty?[]:gastos,p=empty?[]:pagos;
 	return {
 		categorias:async (activas)=>empty?[]:categorias.filter(c=>!activas||c.activa),
+		actividad:async f=>{const eventos=(empty?[]:actividad).filter(e=>(!f.actor||e.actor===f.actor)&&(!f.accion||e.accion===f.accion)&&(!f.entidad||e.entidad===f.entidad));return{eventos:eventos.slice(f.offset,f.offset+f.limite),hay_mas:eventos.length>f.offset+f.limite,limite:f.limite,offset:f.offset};},
 		saldo:async()=>calcularSaldo(g,p),resumen:async()=>calcularTotales(g),
 		gasto:async()=>g[0],transferencia:async()=>p[0],
 		gastos:async f=>filtro(g,f),transferencias:async f=>filtro(p,f),
@@ -67,14 +76,14 @@ function resolveScript(id) {
 	const base=id.split('/').at(-1).split('?')[0];
 	let candidates=scripts.filter(f=>f.startsWith(`${base}_`));
 	if (base==='index.astro') {
-		const marker=id.includes('/estadisticas/')?'grafico-evolucion':id.includes('/movimientos/')?'filtros-movimientos':'form-logout';
+		const marker=id.includes('/estadisticas/')?'grafico-evolucion':id.includes('/movimientos/')?'filtros-movimientos':id.includes('/actividad/')?'filtros-actividad':'form-logout';
 		candidates=candidates.filter(f=>readFileSync(resolve(assets,f),'utf8').includes(marker));
 	}
 	if (!candidates.length) throw new Error(`No se encontró script ${id}`);
 	return `/_astro/${candidates[0]}`;
 }
 const container=await AstroContainer.create({resolve:resolveScript});
-const routes={'/':'index','/login':'login','/movimientos':'movimientos/index','/estadisticas':'estadisticas/index','/configuracion':'configuracion/index','/gastos/nuevo':'gastos/nuevo','/gastos/1/editar':'gastos/[id]/editar','/transferencias/nueva':'transferencias/nueva','/transferencias/1/editar':'transferencias/[id]/editar'};
+const routes={'/':'index','/login':'login','/actividad':'actividad/index','/movimientos':'movimientos/index','/estadisticas':'estadisticas/index','/configuracion':'configuracion/index','/gastos/nuevo':'gastos/nuevo','/gastos/1/editar':'gastos/[id]/editar','/transferencias/nueva':'transferencias/nueva','/transferencias/1/editar':'transferencias/[id]/editar'};
 const server=createServer(async(req,res)=>{
 	try {
 		const url=new URL(req.url,'http://127.0.0.1');
@@ -95,7 +104,7 @@ const server=createServer(async(req,res)=>{
 		if(!route){res.statusCode=404;res.end('Not found');return;}
 		globalThis.__uiApi=api(url.searchParams.has('empty'));
 		const loaded=await import(pathToFileURL(resolve(chunks,routeFiles.get(route))).href);
-		let html=await container.renderToString(loaded.page().default,{request:new Request(`http://127.0.0.1:${server.address().port}${req.url}`),params:{id:'1'},partial:false});
+		let html=await container.renderToString(loaded.page().default,{request:new Request(`http://127.0.0.1:${server.address().port}${req.url}`),params:{id:'1'},locals:{session:{autenticado:true,persona:url.searchParams.get('persona')==='meman'?'meman':'paya'}},partial:false});
 		html=html.replace('</head>',assetFiles.filter(f=>f.endsWith('.css')).map(f=>`<link rel="stylesheet" href="/_astro/${f}">`).join('')+`<style>${[...new Set(inlineStyles)].join('\n')}</style></head>`);
 		res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);
 	}catch(e){console.error(e);res.statusCode=500;res.end(String(e));}
@@ -125,7 +134,7 @@ try {
 	async function screenshot(name){const result=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});writeFileSync(resolve(output,`${name}.png`),Buffer.from(result.data,'base64'));}
 	for(const width of [320,390,768,1440]){
 		await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<800});
-		for(const path of ['/?mes=2026-12','/movimientos?mes=2026-12','/estadisticas?mes=2026-12','/gastos/nuevo','/gastos/1/editar','/transferencias/nueva','/transferencias/1/editar','/configuracion','/login']){
+		for(const path of ['/?mes=2026-12','/movimientos?mes=2026-12','/estadisticas?mes=2026-12','/gastos/nuevo','/gastos/1/editar','/transferencias/nueva','/transferencias/1/editar','/configuracion','/login','/actividad']){
 			await open(path);
 			assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,`Desbordamiento ${width} ${path}`);
 			if(width===390||width===1440)await screenshot(`${path.split('?')[0].replaceAll('/','-')||'inicio'}-${width}`);
@@ -165,6 +174,7 @@ try {
 	await evaluate(`document.querySelector('.form-categoria:not([data-id=""])');const f=document.querySelector('.form-categoria[data-id=""]');f.querySelector('input[name=nombre]').value='Categoría de prueba';f.requestSubmit();`);
 	await waitFor(`Array.from(document.querySelectorAll('.categoria-detalle>summary')).some(e=>e.textContent.includes('Categoría de prueba'))`);
 	await open('/login');
+	assert.equal(await evaluate(`document.querySelectorAll('#form-login input:not([type=hidden])').length`),1,'El login conserva solo el campo contraseña');
 	await evaluate(`document.querySelector('#password').value='incorrecta';document.querySelector('#form-login').requestSubmit()`);
 	await waitFor(`!document.querySelector('#error-login').hidden`);
 	assert.equal(await evaluate(`document.querySelector('#error-login').textContent`),'Contraseña incorrecta.');
@@ -172,10 +182,32 @@ try {
 	assert.match(await evaluate('document.body.textContent'),/Están a mano/);
 	await open('/gastos/nuevo?empty=1');
 	assert.match(await evaluate('document.body.textContent'),/Primero, una categoría/);
+	await open('/actividad');
+	assert.equal(await evaluate(`document.querySelectorAll('.nav-movil a').length`),3);
+	assert.equal(await evaluate(`document.querySelectorAll('.linea-tiempo button,.linea-tiempo a[href*="editar"]').length`),0);
+	await evaluate(`document.querySelector('.detalle-actividad summary').click()`);
+	assert.equal(await evaluate(`document.querySelector('.detalle-actividad').open`),true);
+	assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true);
+	await screenshot('actividad-detalle-390');
+	await evaluate(`document.querySelector('select[name=actor]').value='meman';document.querySelector('#filtros-actividad').requestSubmit()`);
+	await waitFor(`location.search.includes('actor=meman')&&!!document.querySelector('.evento')`);
+	assert.equal(await evaluate(`document.querySelectorAll('.autor-avatar.paula').length`),0);
+	await open('/actividad');
+	await evaluate(`document.querySelector('.paginacion-actividad a[href*="offset=25"]').click()`);
+	await waitFor(`location.search.includes('offset=25')&&document.querySelectorAll('.evento').length===3`);
+	await open('/actividad?empty=1');
+	assert.match(await evaluate('document.body.textContent'),/Aún no hay actividad/);
+	await open('/configuracion');
+	assert.match(await evaluate(`document.querySelector('.identidad-sesion').textContent`),/Paula/);
+	await open('/configuracion?persona=meman');
+	assert.match(await evaluate(`document.querySelector('.identidad-sesion').textContent`),/Meman/);
 	await open('/?mes=2026-12');
+	assert.equal(await evaluate(`!!document.querySelector('a[href="/actividad"]')`),true);
 	await evaluate(`document.querySelector('#boton-tema').click()`);
 	await screenshot('inicio-oscuro-390');
+	await open('/actividad');
+	await screenshot('actividad-oscuro-390');
 	assert.equal(errors.length,0,JSON.stringify(errors));
-	console.log('UI: 36 vistas sin desbordamiento; guardado sin duplicados, reparto preciso, pagador persistido, transferencias, filtros, confirmación de eliminación, categorías, login y estados vacíos correctos.');
+	console.log('UI: 40 vistas sin desbordamiento; flujos originales, login de un solo campo, identidad en configuración, historial de solo lectura, detalle, filtros, paginación y temas correctos.');
 	socket.close();
 } finally {browser.kill();server.close();}

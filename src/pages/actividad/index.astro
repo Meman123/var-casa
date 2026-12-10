@@ -1,0 +1,48 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Icono from '../../components/Icono.astro';
+import EventoActividad from '../../components/EventoActividad.astro';
+import ErrorBanner from '../../components/ErrorBanner.astro';
+import { conServicios } from '../../lib/db';
+import { errorPublico } from '../../lib/errors';
+import { filtrosActividad } from '../../lib/validation';
+import { diaActividad, fechaActividad } from '../../lib/activity';
+import type { EventoActividad as Evento, PaginaActividad } from '../../lib/types';
+let datos: PaginaActividad | undefined, error;
+const params = new URLSearchParams(Astro.url.searchParams);
+try { const filtros=filtrosActividad(params); datos=await conServicios(api => api.actividad(filtros)); }
+catch (e) { const publico=errorPublico(e); error=publico.error; Astro.response.status=publico.status; }
+const grupos = new Map<string,Evento[]>();
+for (const evento of datos?.eventos ?? []) { const dia=diaActividad(evento.created_at); if (!grupos.has(dia)) grupos.set(dia,[]); grupos.get(dia)!.push(evento); }
+const filtrado=['actor','accion','entidad'].some(campo => params.has(campo));
+function pagina(offset: number) { const p=new URLSearchParams(params); p.set('offset',String(offset)); return `/actividad?${p}`; }
+---
+<BaseLayout titulo="Historial de actividad" ocultarAgregar><div class="contenedor">
+	<a class="volver" href="/"><Icono nombre="izquierda" tamano={17} />Volver a Inicio</a>
+	<div class="pagina-cabecera"><div><p class="sobre-titulo">Las cuentas, con contexto</p><h1>Historial de actividad</h1><p class="bajada">Quién cambió qué, y cuándo.</p></div></div>
+	<form id="filtros-actividad" action="/actividad" method="get" class="filtros-actividad">
+		<label class="campo">Autor<select name="actor"><option value="">Ambos</option><option value="meman" selected={params.get('actor')==='meman'}>Meman</option><option value="paya" selected={params.get('actor')==='paya'}>Paula</option></select></label>
+		<label class="campo">Operación<select name="accion"><option value="">Todas</option><option value="create" selected={params.get('accion')==='create'}>Creación</option><option value="update" selected={params.get('accion')==='update'}>Modificación</option><option value="delete" selected={params.get('accion')==='delete'}>Eliminación</option></select></label>
+		<label class="campo">Entidad<select name="entidad"><option value="">Todas</option><option value="gasto" selected={params.get('entidad')==='gasto'}>Gastos</option><option value="transferencia" selected={params.get('entidad')==='transferencia'}>Transferencias</option><option value="categoria" selected={params.get('entidad')==='categoria'}>Categorías</option></select></label>
+		<button class="boton boton-secundario" type="submit"><Icono nombre="filtro" tamano={16} />Filtrar</button>{filtrado && <a class="enlace-suave" href="/actividad">Limpiar</a>}
+	</form>
+	{error && <ErrorBanner mensaje={error} />}
+	{datos && <>
+		{datos.eventos.length ? <div class="linea-tiempo">{Array.from(grupos).map(([,eventos]) => <section class="dia-actividad"><h2>{fechaActividad(eventos[0].created_at)}</h2><ol>{eventos.map(evento => <EventoActividad evento={evento} />)}</ol></section>)}</div> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="historial" tamano={28} /></span><h2>{filtrado ? 'No hay cambios con estos filtros' : 'Aún no hay actividad'}</h2><p>{filtrado ? 'Prueba con otro autor, operación o entidad.' : 'Aquí aparecerán los nuevos cambios. Los movimientos anteriores se conservan.'}</p>{filtrado && <a class="boton boton-secundario" href="/actividad">Limpiar filtros</a>}</div>}
+		<nav class="paginacion-actividad" aria-label="Páginas del historial">{datos.offset>0 && <a class="boton boton-secundario" href={pagina(Math.max(0,datos.offset-datos.limite))}><Icono nombre="izquierda" tamano={16} />Anteriores</a>}{datos.hay_mas && <a class="boton boton-secundario" href={pagina(datos.offset+datos.limite)}>Más actividad<Icono nombre="derecha" tamano={16} /></a>}</nav>
+	</>}
+</div></BaseLayout>
+<script>
+	import { alCargar, navegarFormulario } from '../../lib/client';
+	alCargar<HTMLFormElement>('#filtros-actividad',form => { form.addEventListener('submit',evento => {evento.preventDefault(); navegarFormulario(form);}); });
+</script>
+<style>
+	.filtros-actividad { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 28px; }
+	.filtros-actividad .campo { flex: 1 1 130px; }
+	.filtros-actividad label { font-size: .75rem; }
+	.linea-tiempo { max-width: 900px; }
+	.dia-actividad { margin-top: 26px; }
+	.dia-actividad > h2 { color: var(--color-text-muted); font-size: .75rem; letter-spacing: 0; font-weight: 550; margin-bottom: 4px; }
+	.dia-actividad ol { list-style: none; padding: 0; margin: 0; }
+	.paginacion-actividad { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 24px; }
+</style>

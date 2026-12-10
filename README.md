@@ -60,10 +60,59 @@ Las gráficas son barras simples: categorías en HTML y evolución con Chart.js,
 con valores textuales accesibles. Los ceros de meses sin gastos se derivan del
 historial real. No se incluyen datos de demostración en la aplicación.
 
-Solo se consultan/modifican `categorias`, `gastos` y `pagos_saldo`. No hay SQL de
+Las tablas de negocio son `categorias`, `gastos` y `pagos_saldo`. La versión 1.1
+añade lectura e inserción en la tabla de auditoría existente `public.audit_log`.
+No hay SQL de
 creación, alteración ni migración del esquema. Las categorías se desactivan y
 sus gastos históricos se conservan. Un gasto puede mantener su categoría
 inactiva al editarse, pero no se puede asignar una inactiva a otro gasto.
+
+## Versión 1.1: identidad y actividad
+
+El login conserva un único campo de contraseña y su composición visual. El
+servidor compara siempre contra ambos secretos individuales mediante HMAC y
+verificación de Web Crypto: `MEMAN_PASSWORD` identifica a Meman y
+`PAYA_PASSWORD` a Paula. Si faltan secretos o las contraseñas son iguales,
+responde 503 y no emite una sesión. Una contraseña incorrecta responde 401.
+Se conserva el binding `LOGIN_LIMITER`.
+
+La cookie firmada pasa al formato `v2.persona.expiración.firma`. La identidad
+forma parte del contenido firmado. Las sesiones anteriores sin identidad dejan
+de ser válidas, aunque se conserve `SESSION_SECRET`: ambos deben iniciar sesión
+de nuevo tras actualizar. No hay selector de usuario, roles nuevos ni cambios
+en quién paga o cómo se reparten los gastos. Ambos usuarios tienen los mismos
+permisos. Configuración muestra discretamente quién tiene la sesión activa.
+
+`src/lib/audit.ts` centraliza todas las mutaciones auditadas:
+
+1. Valida el contexto de operación proporcionado por el servidor e inicia
+   `BEGIN` sobre el mismo cliente `pg` de la petición.
+2. Para editar/eliminar, lee el registro completo con `SELECT … FOR UPDATE`.
+3. Ejecuta la mutación. Los `UPDATE` usan `IS DISTINCT FROM` para evitar
+   escrituras y eventos si los datos no cambian, sin alterar `updated_at`.
+4. Lee el estado nuevo completo de PostgreSQL. Los snapshots usan
+   `to_jsonb(registro)::text`; se insertan como JSONB sin reconstruirlos a partir
+   del payload ni convertir sus importes en JavaScript.
+5. Inserta el evento y confirma con `COMMIT`. Si falla cualquier paso,
+   incluido el INSERT de auditoría, ejecuta `ROLLBACK`.
+
+La desactivación de categorías es `update`, con ambos estados. Las eliminaciones
+de gastos/transferencias guardan el estado anterior y el nuevo nulo. Los eventos
+de creación guardan únicamente el estado nuevo realmente persistido. El `id` y
+`created_at` del evento los genera PostgreSQL. No se generan eventos retroactivos.
+
+Los endpoints construyen `{ actor, origen: 'web' }` desde la sesión validada en
+el middleware. Campos `actor` u `origen` del cliente se ignoran. Los servicios
+de lectura no necesitan contexto; una mutación sin contexto autenticado se
+rechaza. El contexto explícito permite incorporar más adelante otro adaptador
+de servidor con sus orígenes permitidos; actualmente solo está habilitado `web`.
+
+El historial privado vive en `/actividad`, con un icono en el encabezado de
+Inicio. No cambia la navegación inferior. Muestra autor, operación, entidad,
+información del movimiento, origen y fecha/hora en Bogotá. Los estados anterior
+y nuevo se consultan en un detalle desplegable. Permite filtrar y paginar. Es
+estrictamente de lectura; no hay herramientas para modificar o vaciar eventos.
+El trigger inmutable existente no se modifica.
 
 ## Finanzas y periodos
 
@@ -138,11 +187,12 @@ Referencias de compatibilidad:
 
 | Secreto | Uso |
 | --- | --- |
-| `APP_PASSWORD` | Contraseña compartida larga y única |
+| `MEMAN_PASSWORD` | Contraseña larga y única de Meman |
+| `PAYA_PASSWORD` | Otra contraseña larga y única de Paula; debe ser diferente |
 | `SESSION_SECRET` | Secreto aleatorio de al menos 32 caracteres para HMAC |
 
 En local, crear `.dev.vars` a partir de `.dev.vars.example` y sustituir los
-marcadores. No versionar el archivo. En producción, configurar ambos como
+marcadores. No versionar el archivo. En producción, configurar los tres como
 **Secrets** del Worker `var-casa`. Generar el secreto, por ejemplo, con:
 
 ```sh
@@ -151,7 +201,10 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Cookies: httpOnly, SameSite=Lax, Secure en producción y en HTTPS, duración de
 30 días. Logout elimina la cookie. Cambiar `SESSION_SECRET` invalida todas las
-sesiones; cambiar solo `APP_PASSWORD` no revoca cookies existentes.
+sesiones; cambiar solo una contraseña individual no revoca cookies existentes.
+Conservar el `SESSION_SECRET` actual al actualizar a 1.1. `APP_PASSWORD` ya no
+se lee en el código, pero debe permanecer en Cloudflare hasta validar el nuevo
+despliegue; su eliminación posterior es manual.
 
 Todas las páginas salvo `/login` y todos los endpoints salvo `/api/login`
 requieren sesión. Una API privada sin sesión responde 401 JSON; una página
@@ -215,6 +268,15 @@ Cloudflare autenticado y que Windows permita ejecutar `workerd.exe`.
 | `/api/saldo` | GET | Saldo y componentes acumulados de todos los meses |
 | `/api/distribucion?mes=YYYY-MM` | GET | Suma mensual de gastos por categoría |
 | `/api/evolucion` | GET | Totales por mes con gastos, en orden descendente |
+| `/api/actividad` | GET | Historial de auditoría privado, de solo lectura |
+
+`GET /api/actividad` acepta `actor=meman|paya`,
+`accion=create|update|delete`, `entidad=gasto|transferencia|categoria`,
+`limite` (1–100, por defecto 25) y `offset` (por defecto 0). Los filtros
+vacíos se omiten. Responde `{ eventos, limite, offset, hay_mas }`, con un orden
+estable por `created_at DESC, id DESC`. El ID BIGINT se devuelve como string.
+Los estados contienen todos los campos de la fila persistida, incluidos nulos
+y timestamps. El endpoint no permite POST, PUT ni DELETE.
 
 `resumen` y `distribucion` omiten `mes` para consultar el actual de Bogotá.
 `saldo` ignora filtros mensuales. `evolucion` no incluye transferencias.
@@ -291,28 +353,62 @@ npm run test:ui
 
 `tests/ui-browser.mjs` renderiza el build real con el contenedor de Astro y
 servicios **simulados únicamente dentro de esa prueba**. No ejecuta workerd,
-no abre PostgreSQL ni utiliza credenciales. Comprueba nueve vistas en anchos
+no abre PostgreSQL ni utiliza credenciales. Comprueba diez vistas en anchos
 320, 390, 768 y 1440, formularios, filtros, confirmaciones, errores y estados
 vacíos. Genera capturas en `.astro/ui-review/` (ignorado por Git). Usa Chrome
 en la ruta habitual de Windows; `CHROME_PATH` permite indicar otro ejecutable.
 Esta comprobación no sustituye una integración con Cloudflare y el VPS.
 
-**No se ha desplegado esta migración.** Cuando decidas desplegar:
+**La versión 1.1 no se ha desplegado.** La versión anterior ya funciona en
+`https://casa.yieldworks.com.co`. Cuando decidas actualizar, desde la raíz del
+repositorio y la cuenta Cloudflare correspondiente:
 
 ```sh
 npx wrangler login
-npx wrangler secret put APP_PASSWORD
-npx wrangler secret put SESSION_SECRET
+npx wrangler secret put MEMAN_PASSWORD
+npx wrangler secret put PAYA_PASSWORD
 npm test
 npm run check
+npm run build
+npm run test:ui
+npx wrangler deploy --dry-run
 npm run deploy
 ```
 
 `deploy` vuelve a construir y ejecuta `wrangler deploy`, usando el Worker y
 los bindings de la configuración generada. Configurar los secretos para el
-mismo Worker y cuenta. Luego asociar el dominio al Worker en Cloudflare y
-comprobar login, consulta de categorías, creación/edición/eliminación de un
-gasto y una transferencia, filtros y saldo acumulado.
+mismo Worker y cuenta. En PowerShell se puede usar `npm.cmd` y `npx.cmd`.
+No cambiar el dominio, Hyperdrive ni el `SESSION_SECRET` existente. Si este
+último no existiera, configurarlo con `npx wrangler secret put SESSION_SECRET`.
+No ejecutar migraciones ni reconstruir la tabla de auditoría.
+
+El rol PostgreSQL de Hyperdrive debe tener SELECT e INSERT sobre la tabla
+`public.audit_log` existente y permiso para su identity, además de los permisos
+de negocio actuales. Si faltan permisos de auditoría, una mutación fallará y se
+revertirá; no continuará sin auditar. Verificar esos permisos manualmente antes
+de la actualización, sin otorgar UPDATE/DELETE/TRUNCATE al historial.
+
+Después de desplegar, comprobar el login de ambos, la identidad en Configuración,
+la invalidación de cookies antiguas y una creación/modificación/eliminación con
+su evento en Actividad. Confirmar que el saldo y los resúmenes se conservan.
+Solo después de validar se puede retirar `APP_PASSWORD` manualmente. Esta sesión
+no configura secretos remotos ni publica el Worker.
+
+## Archivos de la versión 1.1
+
+Creado: `src/lib/{auth,audit,activity}.ts`,
+`src/components/EventoActividad.astro`, `src/pages/actividad/index.astro`,
+`src/pages/api/actividad.ts`, `tests/{auth,audit,access,activity}.test.ts` y
+`tests/helpers/audit-client.ts`.
+
+Modificado: `.dev.vars.example`, `README.md`, `AGENTS.md`, `CLAUDE.md`,
+`src/env.d.ts`, `src/middleware.ts`,
+`src/lib/{db,http,services,session,types,validation}.ts`,
+`src/pages/api/login.ts`, `src/pages/login.astro`,
+`src/pages/configuracion/index.astro`, `src/layouts/BaseLayout.astro`,
+`src/components/Icono.astro`, `tests/{security,services}.test.ts` y
+`tests/ui-browser.mjs`. No cambia `finance.ts`, las consultas financieras,
+los formularios de gastos/transferencias, sus contratos ni los estilos globales.
 
 ## Archivos de la migración
 
@@ -346,22 +442,22 @@ Los archivos Repomix del usuario se han conservado tal como estaban al comenzar.
 
 ## Estado de validación y pendientes
 
-- 32 pruebas pasan, conservando las 28 originales. `astro check`: 0 errores,
+- 63 pruebas pasan, conservando las 32 anteriores. `astro check`: 0 errores,
   warnings o hints.
 - Build SSR de Cloudflare completado. Auditoría tras actualizar dependencias
   compatibles: 0 vulnerabilidades reportadas.
 - `wrangler deploy --dry-run` completado: paquete válido y bindings
   `HYPERDRIVE`, `LOGIN_LIMITER` y `ASSETS` reconocidos. Sin publicación.
-- Comprobación de UI con fixtures locales y Chrome: 36 combinaciones de
+- Comprobación de UI con fixtures locales y Chrome: 40 combinaciones de
   pantalla/ancho sin desbordamientos, además de pruebas de interacción.
 - No quedan dependencias funcionales del intermediario anterior ni referencias
   a las estructuras SQL retiradas en `src/`.
-- **Pendiente de prueba de integración real**: no hay `.dev.vars` configurado
-  en esta sesión y Windows bloquea `workerd.exe` por Control de aplicaciones
-  (`Failed to start ProxyWorker: spawn UNKNOWN`). No se pudo iniciar el
-  runtime local ni validar consultas contra el VPS, cookies en navegador o
-  los flujos CRUD completos. Las pruebas de servicios simulan el cliente pg;
-  no validan la ejecución de SQL en PostgreSQL.
+- **Pendiente de integración real de 1.1**: Windows bloquea `workerd.exe`
+  por Control de aplicaciones. No se ha intentado solucionar otra vez ese
+  bloqueo. Las pruebas usan Web Crypto real, middleware/endpoints con bindings
+  simulados y un cliente pg simulado con rollback; no validan ejecución de SQL,
+  permisos ni bloqueos concurrentes contra el VPS real. La comprobación de
+  navegador usa únicamente fixtures de prueba, sin acceso a producción.
 - Para terminar esa comprobación, usar un entorno que permita ejecutar el
-  runtime de Cloudflare, configurar los dos secretos, autenticar Wrangler y
+  runtime de Cloudflare, configurar los secretos individuales, autenticar Wrangler y
   arrancar con los comandos anteriores. No hay migraciones que ejecutar.

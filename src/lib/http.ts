@@ -2,6 +2,7 @@ import type { APIContext, APIRoute } from 'astro';
 import { AppError, errorPublico } from './errors';
 import { conServicios } from './db';
 import type { Servicios } from './services';
+import { contextoWeb } from './auth';
 
 export function json(cuerpo: unknown, status = 200, headers: HeadersInit = {}): Response {
 	return new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
@@ -31,8 +32,9 @@ export async function leerJson(request: Request): Promise<unknown> {
 export function endpoint(trabajo: (api: Servicios, context: APIContext, cuerpo: unknown) => Promise<unknown>, status = 200, conCuerpo = false): APIRoute {
 	return async context => {
 		try {
+			const contexto = contextoWeb(context.locals.session);
 			const cuerpo = conCuerpo ? await leerJson(context.request) : undefined;
-			return json(await conServicios(api => trabajo(api, context, cuerpo)), status);
+			return json(await conServicios(api => trabajo(api, context, cuerpo), contexto), status);
 		} catch (error) { const e = errorPublico(error); return json({ error: e.error }, e.status); }
 	};
 }

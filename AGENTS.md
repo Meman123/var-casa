@@ -28,20 +28,20 @@ Consult these guides before working on related tasks:
 - Aplicación full-stack: PostgreSQL 16 existente mediante `pg` y Cloudflare Hyperdrive (`HYPERDRIVE`). No crear otra base ni ejecutar migraciones del esquema. `src/lib/db.ts` gestiona conexiones por petición; `src/lib/services.ts` centraliza SQL parametrizado y negocio para SSR y API.
 - Sin Tailwind. Estilos con bloques `<style>` scoped de Astro + variables CSS globales en `src/styles/global.css`.
 - Sin React/Vue/Svelte: toda la interactividad (sliders, tabs, animaciones) se hace con `<script>` de Astro (vanilla TS del lado del cliente).
-- Sin Auth.js: autenticación con password compartido + cookie httpOnly firmada (HMAC-SHA256) manejada en `src/lib/session.ts` y verificada en `src/middleware.ts`.
+- Sin Auth.js: autenticación individual desde un único campo de contraseña (`MEMAN_PASSWORD` / `PAYA_PASSWORD`, distintas) y cookie httpOnly firmada con identidad, manejada en `src/lib/session.ts` y verificada en `src/middleware.ts`. Mismos permisos para ambos.
 
 ### Variables de entorno (Cloudflare Workers)
 **Importante:** en `@astrojs/cloudflare` (Astro 7 / adapter v14+), `Astro.locals.runtime.env` fue removido. Las variables de entorno se acceden así:
 
 ```ts
 import { env } from 'cloudflare:workers';
-// env.HYPERDRIVE.connectionString, env.APP_PASSWORD, env.SESSION_SECRET
+// env.HYPERDRIVE.connectionString, env.MEMAN_PASSWORD, env.PAYA_PASSWORD, env.SESSION_SECRET
 ```
 
 Esto aplica tanto en páginas `.astro` como en rutas API y middleware. El módulo `cloudflare:workers` está declarado manualmente en `src/env.d.ts` (no se usa el paquete `@cloudflare/workers-types` completo porque pisa tipos globales del DOM como `HTMLElement`/`Response` y genera falsos positivos de TypeScript).
 
 Variables requeridas:
-- `APP_PASSWORD`: contraseña compartida, solo servidor.
+- `MEMAN_PASSWORD` y `PAYA_PASSWORD`: contraseñas individuales distintas, solo servidor. `APP_PASSWORD` ya no se usa; no eliminar el secreto remoto automáticamente.
 - `SESSION_SECRET`: string aleatorio largo para firmar la cookie de sesión (ej: `openssl rand -hex 32`).
 
 En desarrollo local, los secretos se definen en `.dev.vars` (no se commitea). En producción se configuran como Secrets del Worker. Bindings en `wrangler.jsonc`: `HYPERDRIVE` (conexión privada existente, caché desactivada) y `LOGIN_LIMITER`. Activar `nodejs_compat`. El adapter genera el Worker y sus assets; desplegar con Wrangler, no como Pages.
@@ -53,7 +53,8 @@ En desarrollo local, los secretos se definen en `.dev.vars` (no se commitea). En
 - `src/pages/api/`: endpoints que llaman a los servicios internos. No exponer secretos al navegador.
 
 ### Reglas de negocio
-- Solo las tablas `categorias`, `gastos` y `pagos_saldo`. Los meses son filtros de fecha, sin estados ni cierre.
+- Tablas de negocio: `categorias`, `gastos` y `pagos_saldo`. Auditoría existente en `public.audit_log`, solo SELECT/INSERT; no modificar su estructura ni trigger inmutable. Los meses son filtros de fecha, sin estados ni cierre.
+- Cada mutación y su auditoría deben usar la misma transacción y conexión mediante `audit.ts`. Snapshots completos desde PostgreSQL y bloqueo de fila antes de editar/eliminar. Sin cambios efectivos, sin evento. Actor y origen se obtienen en el servidor; nunca del payload.
 - Saldo global independiente del mes; separar desembolsos, responsabilidades y transferencias.
 - Importes como strings decimales, cálculos en céntimos `bigint` y redondeo half-up por gasto. Ver `finance.ts` y README.
 - Fecha funcional en `America/Bogota`, moneda COP. Edición permitida en todas las fechas.

@@ -1,7 +1,7 @@
 import { AppError } from './errors.ts';
 import { centavos, decimal } from './finance.ts';
 import { fechaHoy } from './format.ts';
-import type { Filtros, NuevaTransferencia, NuevoGasto, PagadoPor, Persona } from './types.ts';
+import type { AccionAuditoria, EntidadAuditoria, Filtros, FiltrosActividad, NuevaTransferencia, NuevoGasto, PagadoPor, Persona } from './types.ts';
 
 export function objeto(valor: unknown): Record<string, unknown> {
 	if (!valor || typeof valor !== 'object' || Array.isArray(valor)) throw new AppError('Se requiere un objeto JSON.');
@@ -76,4 +76,17 @@ export function filtros(params: URLSearchParams): Filtros {
 	const offset = params.has('offset') ? Number(params.get('offset')) : 0;
 	if (!Number.isInteger(limite) || limite < 1 || limite > 200 || !Number.isSafeInteger(offset) || offset < 0) throw new AppError('Paginación inválida: límite de 1 a 200 y offset no negativo.');
 	return { desde, hasta, categoria_id: params.has('categoria_id') ? idValido(params.get('categoria_id')) : undefined, pagado_por: params.has('pagado_por') ? pagador(params.get('pagado_por')) : undefined, limite, offset };
+}
+
+export function filtrosActividad(params: URLSearchParams): FiltrosActividad {
+	function opcion<T extends string>(campo: string, permitidos: readonly T[]): T | undefined {
+		if (!params.has(campo)) return undefined;
+		const valor = params.get(campo);
+		if (!permitidos.includes(valor as T)) throw new AppError(`Filtro de ${campo} inválido.`);
+		return valor as T;
+	}
+	const limiteTexto = params.get('limite') ?? '25', offsetTexto = params.get('offset') ?? '0';
+	const limite = Number(limiteTexto), offset = Number(offsetTexto);
+	if (!/^\d+$/.test(limiteTexto) || !/^\d+$/.test(offsetTexto) || !Number.isInteger(limite) || limite<1 || limite>100 || !Number.isSafeInteger(offset) || offset<0) throw new AppError('Paginación inválida: límite de 1 a 100 y offset no negativo.');
+	return { actor: opcion<Persona>('actor',['meman','paya']), accion: opcion<AccionAuditoria>('accion',['create','update','delete']), entidad: opcion<EntidadAuditoria>('entidad',['gasto','transferencia','categoria']), limite, offset };
 }

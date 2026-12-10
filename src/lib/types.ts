@@ -1,4 +1,21 @@
 export type Persona = 'meman' | 'paya';
+export type Sesion = { autenticado: true; persona: Persona } | { autenticado: false; persona: null };
+export interface ContextoOperacion { readonly actor: Persona; readonly origen: 'web' }
+export type AccionAuditoria = 'create' | 'update' | 'delete';
+export type EntidadAuditoria = 'gasto' | 'transferencia' | 'categoria';
+export interface FiltrosActividad { actor?: Persona; accion?: AccionAuditoria; entidad?: EntidadAuditoria; limite: number; offset: number }
+export interface EventoActividad {
+	id: string;
+	actor: Persona;
+	accion: AccionAuditoria;
+	entidad: EntidadAuditoria;
+	entidad_id: number;
+	datos_anteriores: Record<string, unknown> | null;
+	datos_nuevos: Record<string, unknown> | null;
+	origen: string;
+	created_at: string;
+}
+export interface PaginaActividad { eventos: EventoActividad[]; limite: number; offset: number; hay_mas: boolean }
 export type PagadoPor = Persona | 'conjunto';
 /** Los importes viajan como decimales, nunca como floats de PostgreSQL. */
 export type Dinero = string;

@@ -1,0 +1,46 @@
+---
+import Icono from './Icono.astro';
+import { camposActividad, describirActividad, horaActividad, nombresPersonas, valorActividad } from '../lib/activity';
+import type { EventoActividad } from '../lib/types';
+const { evento } = Astro.props as { evento: EventoActividad };
+const campos = [...new Set([...Object.keys(evento.datos_anteriores ?? {}),...Object.keys(evento.datos_nuevos ?? {})])];
+const etiquetaEntidad = { gasto:'Gasto', transferencia:'Transferencia', categoria:'Categoría' }[evento.entidad];
+---
+<li class="evento">
+	<span class:list={['autor-avatar', evento.actor==='meman' ? 'meman' : 'paula']} aria-hidden="true">{evento.actor==='meman' ? 'M' : 'P'}</span>
+	<div class="evento-contenido">
+		<p class="evento-texto"><strong class:list={{ meman:evento.actor==='meman', paula:evento.actor==='paya' }}>{nombresPersonas[evento.actor]}</strong> {describirActividad(evento)}</p>
+		<p class="evento-meta"><time datetime={evento.created_at}>{horaActividad(evento.created_at)}</time><span aria-hidden="true">·</span><span>{etiquetaEntidad} #{evento.entidad_id}</span><span class="origen">{evento.origen==='web' ? 'Web' : evento.origen}</span></p>
+		<details class="detalle-actividad"><summary>Ver {evento.accion==='update' ? 'cambios' : 'detalle'}<Icono nombre="derecha" tamano={14} /></summary>
+			<div class="tabla-detalle" role="table" aria-label="Estado anterior y nuevo">
+				<div class="fila-detalle cabecera-detalle" role="row"><span role="columnheader">Campo</span><span role="columnheader">Antes</span><span role="columnheader">Ahora</span></div>
+				{campos.map(campo => {
+					const anterior=evento.datos_anteriores?.[campo], nuevo=evento.datos_nuevos?.[campo];
+					return <div class:list={['fila-detalle', { cambio: JSON.stringify(anterior)!==JSON.stringify(nuevo) }]} role="row"><span role="rowheader">{camposActividad[campo] ?? campo}</span><span role="cell">{valorActividad(campo,anterior)}</span><span role="cell">{valorActividad(campo,nuevo)}</span></div>;
+				})}
+			</div>
+		</details>
+	</div>
+</li>
+<style>
+	.evento { display: flex; align-items: start; gap: 12px; position: relative; padding: 20px 0; }
+	.evento + .evento { border-top: 1px solid var(--color-border); }
+	.autor-avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--color-meman-soft); font-size: .72rem; font-weight: 650; }
+	.autor-avatar.paula { background: var(--color-paula-soft); }
+	.evento-contenido { min-width: 0; flex: 1; }
+	.evento-texto { font-size: .88rem; overflow-wrap: anywhere; }
+	.evento-texto strong { font-weight: 600; }
+	.evento-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .7rem; margin-top: 8px; color: var(--color-text-muted); }
+	.origen { background: var(--color-bg-elevated-2); border-radius: 6px; padding: 2px 7px; font-size: .65rem; }
+	.detalle-actividad > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; list-style: none; color: var(--color-accent); font-size: .75rem; cursor: pointer; }
+	.detalle-actividad > summary::-webkit-details-marker { display: none; }
+	.detalle-actividad[open] > summary :global(svg) { transform: rotate(90deg); }
+	.tabla-detalle { border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; margin: 0 0 8px; background: var(--color-bg-elevated); }
+	.fila-detalle { display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,1fr) minmax(0,1fr); gap: 10px; padding: 10px 12px; font-size: .68rem; border-top: 1px solid var(--color-border); }
+	.fila-detalle > span { overflow-wrap: anywhere; min-width: 0; }
+	.fila-detalle > span:first-child { color: var(--color-text-muted); }
+	.cabecera-detalle { border-top: 0; font-weight: 600; background: var(--color-bg-elevated-2); }
+	.cambio > span:last-child { font-weight: 550; }
+	@media (min-width: 800px) { .fila-detalle { font-size: .75rem; } }
+	@media (max-width: 359px) { .evento { gap: 8px; } .autor-avatar { width: 28px; height: 28px; } .fila-detalle { gap: 6px; padding-inline: 8px; } }
+</style>

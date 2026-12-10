@@ -7,8 +7,12 @@ import { filtros } from '../src/lib/validation.ts';
 type Llamada = { sql: string; params: unknown[] };
 function cliente(responder: (sql: string, params: unknown[]) => unknown[]) {
 	const llamadas: Llamada[] = [];
-	const db = { async query(sql: string, params: unknown[] = []) { llamadas.push({ sql, params }); return { rows: responder(sql, params) }; } } as unknown as pg.Client;
-	return { api: new Servicios(db), llamadas };
+	const db = { async query(sql: string, params: unknown[] = []) {
+		llamadas.push({ sql, params });
+		if (sql.includes('to_jsonb(registro)') && sql.includes('public.categorias')) return { rows: [{ estado:JSON.stringify({id:1,activa:!llamadas.some(c => c.sql.startsWith('UPDATE categorias'))}) }] };
+		return { rows: responder(sql, params) };
+	} } as unknown as pg.Client;
+	return { api: new Servicios(db, {actor:'meman',origen:'web'}), llamadas };
 }
 test('el servicio mensual filtra por fecha; el saldo global no acepta un mes', async () => {
 	const { api, llamadas } = cliente(sql => sql.includes('AS gastos,')
@@ -49,6 +53,6 @@ test('editar un gasto inexistente devuelve 404 y revierte la transacción', asyn
 test('desactivar categoría conserva datos; eliminar gasto inexistente devuelve 404', async () => {
 	const { api, llamadas } = cliente(sql => sql.startsWith('UPDATE categorias') ? [{ id: 1, activa: false }] : []);
 	assert.equal((await api.desactivarCategoria(1)).activa, false);
-	assert.match(llamadas[0].sql, /^UPDATE categorias SET activa=FALSE/);
+	assert.ok(llamadas.some(c => /^UPDATE categorias SET activa=FALSE/.test(c.sql)));
 	await assert.rejects(api.eliminarGasto(100), (e: unknown) => (e as { status: number }).status === 404);
 });
