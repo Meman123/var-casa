@@ -109,7 +109,7 @@ test('HTTP erróneo, timeout y errores de red no revierten gastos ni filtran dat
 		const enviar:typeof fetch=async(_url,opciones)=>{
 			assert.ok(opciones!.signal); assert.equal(opciones!.redirect,'error');
 			if(fallo==='http')return new Response('respuesta privada',{status:503});
-			throw fallo==='timeout'?new DOMException('privado','TimeoutError'):new Error(`${secretos.VAR_CASA_WEBHOOK_URL} ${secretos.VAR_CASA_WEBHOOK_SECRET} información financiera`);
+			throw fallo==='timeout'?new DOMException('privado','TimeoutError'):new Error(`${secretos.VAR_CASA_WEBHOOK_URL} ${secretos.VAR_CASA_WEBHOOK_SECRET} ${gasto.descripcion} ${gasto.monto}`);
 		};
 		const api=db.api(undefined,evento=>programarNotificacion(evento,secretos,fondo,enviar));
 		await api.guardarCategoria({nombre:'Categoría'}); const guardado=await api.guardarGasto(gasto); await Promise.all(fondo.tareas);
@@ -140,7 +140,60 @@ test('fallo al programar waitUntil o el callback no altera el COMMIT',async(t)=>
 	assert.equal(guardado.id,1);assert.equal(db.llamadas.at(-1)!.sql,'COMMIT');assert.equal(avisos.length,1);
 	assert.ok(!JSON.stringify(avisos).includes('No divulgar'));
 	const destino=receptor();
-	programarNotificacion({event_id:'9007199254740999',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,origen:'web',datos_anteriores:null,datos_nuevos:gasto,contexto:{categoria_nombre:'Categoría'},created_at:'2026-12-10T15:00:00Z'},secretos,{waitUntil(){throw new Error('No divulgar tampoco');}},destino.enviar);
+	programarNotificacion({event_id:'9007199254740999',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,origen:'web',datos_anteriores:null,datos_nuevos:gasto,contexto:{categoria_nombre:'Categoría'},created_at:'2026-12-10T15:00:00Z'},secretos,{waitUntil(){throw new Error(`waitUntil no disponible ${secretos.VAR_CASA_WEBHOOK_SECRET}`);}},destino.enviar);
 	await Promise.resolve();
-	assert.equal(avisos.length,2); assert.ok(!JSON.stringify(avisos).includes('No divulgar'));
+	assert.equal(avisos.length,2); assert.ok(!JSON.stringify(avisos).includes('No divulgar')); assert.ok(!JSON.stringify(avisos).includes(secretos.VAR_CASA_WEBHOOK_SECRET));
+});
+
+test('diagnóstico distingue timeout, conexión, excepción fetch, HTTP y otras etapas',async(t)=>{
+	t.mock.method(console,'warn',(...args:unknown[])=>{avisos.push(args);});
+	const evento:EventoNotificacion={event_id:'123',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,origen:'web',datos_anteriores:null,datos_nuevos:gasto,contexto:{categoria_nombre:'Categoría'},created_at:'2026-12-10T15:00:00Z'};
+	const casos:[string,typeof fetch][]=[
+		['timeout',async()=>{throw new DOMException('The operation timed out.','TimeoutError');}],
+		['conexion',async()=>{throw new TypeError('fetch failed',{cause:Object.assign(new Error('getaddrinfo ENOTFOUND webhook.example.test'),{code:'ENOTFOUND'})});}],
+		['excepcion_fetch',async()=>{throw new TypeError('Fetch cannot follow redirect with redirect mode error.');}],
+		['http',async()=>new Response('contenido que no debe aparecer',{status:403})],
+		['otra_excepcion',async()=>({ok:true,body:{cancel:async()=>{throw new Error('Response stream cancellation failed.');}}}) as unknown as Response],
+	];
+	for(const [tipo,enviar] of casos) {
+		const fondo=segundoPlano(); const previos=avisos.length;
+		programarNotificacion(evento,secretos,fondo,enviar);await Promise.all(fondo.tareas);
+		assert.equal(avisos.length,previos+1);
+		const detalle=avisos.at(-1)![1] as Record<string,unknown>;
+		assert.equal(detalle.tipo,tipo); assert.equal(typeof detalle.nombre,'string'); assert.equal(typeof detalle.mensaje,'string');
+		assert.ok(typeof detalle.duracion_ms==='number'&&detalle.duracion_ms>=0);
+		assert.equal(detalle.fase,['http','otra_excepcion'].includes(tipo)?'respuesta':'fetch');
+		if(tipo==='conexion'){assert.equal(detalle.nombre,'TypeError');assert.equal(detalle.mensaje,'fetch failed');assert.equal((detalle.causa as Record<string,unknown>).codigo,'ENOTFOUND');}
+		if(tipo==='http')assert.equal(detalle.estado,403);
+		if(tipo==='excepcion_fetch')assert.match(String(detalle.mensaje),/redirect/);
+	}
+	assert.ok(!JSON.stringify(avisos).includes('contenido que no debe aparecer'));assert.ok(!JSON.stringify(avisos).includes('webhook.example.test'));
+});
+
+test('diagnóstico diferencia URL inválida, preparación y fallo de waitUntil',async(t)=>{
+	t.mock.method(console,'warn',(...args:unknown[])=>{avisos.push(args);});
+	const evento:EventoNotificacion={event_id:'123',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,origen:'web',datos_anteriores:null,datos_nuevos:gasto,contexto:{},created_at:'2026-12-10T15:00:00Z'};
+	const fondo=segundoPlano(),destino=receptor();
+	programarNotificacion(evento,{...secretos,VAR_CASA_WEBHOOK_URL:'URL privada inválida'},fondo,destino.enviar);
+	let detalle=avisos.at(-1)![1] as Record<string,unknown>;
+	assert.equal(detalle.tipo,'url_invalida');assert.equal(detalle.fase,'url');assert.equal(detalle.nombre,'TypeError');
+	assert.equal(destino.peticiones.length,0);assert.ok(!JSON.stringify(avisos).includes('URL privada inválida'));
+	const circular:Record<string,unknown>={};circular.referencia=circular;
+	programarNotificacion({...evento,datos_nuevos:circular},secretos,fondo,destino.enviar);await Promise.all(fondo.tareas);
+	detalle=avisos.at(-1)![1] as Record<string,unknown>;assert.equal(detalle.tipo,'otra_excepcion');assert.equal(detalle.fase,'preparacion');assert.equal(destino.peticiones.length,0);
+	programarNotificacion(evento,secretos,{waitUntil(){throw new Error('Execution context unavailable.');}},destino.enviar);await Promise.resolve();
+	detalle=avisos.at(-1)![1] as Record<string,unknown>;assert.equal(detalle.tipo,'otra_excepcion');assert.equal(detalle.fase,'programacion');assert.equal(detalle.mensaje,'Execution context unavailable.');
+});
+
+test('diagnóstico oculta secretos, URL, headers y valores financieros del mensaje original',async(t)=>{
+	t.mock.method(console,'warn',(...args:unknown[])=>{avisos.push(args);});
+	const clave='clave-privada\r\nsensible', variables={...secretos,VAR_CASA_WEBHOOK_SECRET:clave};
+	const evento:EventoNotificacion={event_id:'123',actor:'paya',accion:'create',entidad:'gasto',entidad_id:1,origen:'web',datos_anteriores:null,datos_nuevos:gasto,contexto:{categoria_nombre:'Categoría confidencial'},created_at:'2026-12-10T15:00:00Z'};
+	const fondo=segundoPlano();
+	programarNotificacion(evento,variables,fondo,async()=>{throw new TypeError(`Invalid value ${JSON.stringify(clave)} ${variables.VAR_CASA_WEBHOOK_URL} ${gasto.descripcion} ${gasto.monto} ${gasto.fecha} Categoría confidencial {"headers":{"Authorization":"Bearer privado"}}`);});
+	await Promise.all(fondo.tareas);
+	const texto=JSON.stringify(avisos),detalle=avisos.at(-1)![1] as Record<string,unknown>;
+	assert.equal(detalle.nombre,'TypeError');assert.match(String(detalle.mensaje),/Invalid value/);
+	for(const privado of [clave,variables.VAR_CASA_WEBHOOK_URL,gasto.descripcion,gasto.monto,gasto.fecha,'Categoría confidencial','Bearer privado','Authorization'])assert.ok(!texto.includes(privado));
+	assert.ok(String(detalle.mensaje).length<=500); assert.doesNotMatch(String(detalle.mensaje),/[\r\n]/);
 });
