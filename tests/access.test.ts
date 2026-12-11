@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import type { APIContext } from 'astro';
-import { crearValorCookie, leerSesion } from '../src/lib/session.ts';
+import { COOKIE, crearValorCookie, leerSesion } from '../src/lib/session.ts';
 import { AppError } from '../src/lib/errors.ts';
 
 const secreto='secreto-de-prueba-con-al-menos-32-caracteres';
@@ -36,6 +36,18 @@ function contexto(path: string, cookie?: string, method='GET', cuerpo?: unknown)
 	const c={url,request:new Request(url,{method,headers:{Origin:url.origin,...(cuerpo?{'Content-Type':'application/json'}:{})},body:cuerpo?JSON.stringify(cuerpo):undefined}),locals:{},cookies:{get:()=>cookie?{value:cookie}:undefined,set:(_name:string,value:string,options:Record<string,unknown>)=>cookies.push({value,options})},redirect:(url:string,status:number)=>new Response(null,{status,headers:{Location:url}})} as unknown as APIContext;
 	return{c,cookies};
 }
+
+test('PWA conserva sesión de 30 días y no-store en HTML privado, API y redirecciones sin sesión',async()=>{
+	assert.equal(COOKIE.maxAgeSegundos,30*24*60*60);
+	for(const path of ['/','/gastos/nuevo','/estadisticas','/api/gastos','/api/saldo','/api/pagos-saldo']){
+		for(const cookie of [undefined,await crearValorCookie(secreto,'meman')]){
+			const {c}=contexto(path,cookie);
+			const response=await onRequest(c,async()=>new Response('contenido de prueba')) as Response;
+			assert.match(response.headers.get('Cache-Control')!,/no-store/);
+			assert.equal(response.headers.get('Set-Cookie'),null);
+		}
+	}
+});
 test('historial y API rechazan visitantes y cookies antiguas; permiten ambas identidades',async()=>{
 	for(const path of ['/actividad','/api/actividad']){
 		for(const cookie of [undefined,'autenticado.9999999999999.firma']){

@@ -23,6 +23,10 @@
 	--radio-chico: 12px;
 	--espacio-1: 4px; --espacio-2: 8px; --espacio-3: 12px;
 	--espacio-4: 16px; --espacio-5: 24px; --espacio-6: 32px;
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-left: env(safe-area-inset-left, 0px);
 }
 :root[data-theme='dark'] {
 	color-scheme: dark;
@@ -103,5 +107,5 @@ html[data-navegando] .carga-pagina { transform: scaleX(.85); }
 html[data-navegando] main { opacity: .65; transition: opacity .15s; }
 @media (min-width: 800px) { .contenedor { padding: 40px 36px 64px; } .contenedor-angosto { padding-top: 36px; } }
 @media (max-width: 359px) { .contenedor { padding-inline: 14px; } .tarjeta { padding: 18px; } .fila { gap: 10px; } }
-@media (max-width: 799px) { .barra-guardar { position: fixed; left: 0; right: 0; bottom: calc(71px + env(safe-area-inset-bottom)); z-index: 25; padding: 12px 20px 16px; border-top: 1px solid var(--color-border); background: var(--color-bg); } .barra-guardar > button { min-height: 52px; } }
+@media (max-width: 799px) { .barra-guardar { position: fixed; left: 0; right: 0; bottom: calc(71px + var(--safe-bottom)); z-index: 25; padding: 12px max(20px, var(--safe-right)) 16px max(20px, var(--safe-left)); border-top: 1px solid var(--color-border); background: var(--color-bg); } .barra-guardar > button { min-height: 52px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

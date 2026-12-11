@@ -13,6 +13,8 @@
     "check": "astro check",
     "test": "node --experimental-transform-types --test tests/*.test.ts",
     "test:ui": "node --experimental-transform-types tests/ui-browser.mjs",
+    "test:pwa": "node --experimental-transform-types --test tests/pwa.test.ts tests/access.test.ts",
+    "test:pwa:browser": "node --experimental-transform-types tests/pwa-browser.mjs",
     "deploy": "npm run build && wrangler deploy",
     "dev:status": "astro dev status",
     "dev:stop": "astro dev stop",

@@ -20,6 +20,50 @@ migración manual del esquema existente, incluida en `sql/`.
 - CSS scoped, variables globales y TypeScript vanilla; gráficos de Chart.js
   empaquetados localmente. Sin frameworks adicionales de UI.
 
+## PWA instalable (v1.5)
+
+Var Casa puede instalarse desde `https://casa.yieldworks.com.co` en modo
+`standalone`. El manifiesto usa ID, inicio y scope `/`. Los cuatro PNG de
+`public/icons/` derivan del favicon existente; el maskable tiene fondo opaco y
+el símbolo dentro del círculo seguro central. No hay banners de instalación.
+
+- **iPhone/iPad:** abrir el sitio en Safari → Compartir → Agregar a Inicio
+  (o Añadir a pantalla de inicio). Mantener «Abrir como app web» si aparece y
+  confirmar. Abrir después desde su icono.
+- **Android:** abrir el sitio en Chrome → menú ⋮ → Instalar aplicación
+  (o Instalar y crear acceso directo → Instalar, según versión).
+- Se conserva la cookie httpOnly de **30 días**. Al instalar, el sistema puede
+  usar almacenamiento separado y solicitar iniciar sesión nuevamente.
+
+`public/sw.js` se registra solo en producción. HTML/API requieren red con
+`no-store`; no intercepta escrituras ni implementa colas o reenvíos. Guarda
+exclusivamente pantalla offline y cuatro iconos, descargados sin cookies.
+Los bundles de Astro conservan sus cabeceras HTTP existentes. La pantalla
+estática muestra Reintentar ante un fallo de navegación GET; no necesita
+recursos externos. Los datos siempre requieren internet. Ante una escritura
+de resultado incierto, revisar Movimientos antes de volver a registrarla.
+
+Los assets públicos del Worker sirven la PWA sin excepciones de autenticación.
+`_headers` define MIME y revalidación; `/offline` es la URL canónica del archivo
+`offline.html` en Cloudflare. Al modificar iconos/offline, incrementar
+`CACHE_NAME` en `sw.js`; solo se limpian sus cachés obsoletas. Las actualizaciones
+esperan al cierre de todas las ventanas de Var Casa, sin forzar recargas. El SO
+puede tardar en refrescar iconos/metadatos. `theme-color` sigue el tema y las
+safe areas protegen cabecera, contenido y controles fijos. Los diálogos siguen
+siendo nativos. Sin cambios en PostgreSQL, Hyperdrive, n8n o Telegram.
+
+Validación proporcional: `npm run test:pwa`, `npm run check`, `npm run build` y
+`npm run test:pwa:browser` (Chrome, tras el build; datos simulados). Este último
+comprueba caché, offline, ausencia de reenvíos, tema y safe areas simuladas por
+variables CSS; guarda una captura en `.astro/pwa-review/`. Tras desplegar,
+comprobar en dispositivos reales instalación standalone, login, tema,
+notch/barra de gestos, offline/Reintentar y actualización al cerrar/reabrir.
+La primera carga y la instalación requieren conexión. Sin dependencias nuevas.
+
+Comprobación local v1.5: **16 pruebas específicas aprobadas**, Astro check sin
+errores/advertencias/observaciones (85 archivos), build SSR y revisión Chrome
+correctos. No se ejecutó de nuevo la batería financiera ni se desplegó.
+
 ## Experiencia de uso
 
 La navegación principal tiene tres secciones:

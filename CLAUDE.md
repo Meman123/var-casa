@@ -59,7 +59,7 @@ En desarrollo local, los secretos se definen en `.dev.vars` (no se commitea). En
 - Saldo global independiente del mes; separar desembolsos, responsabilidades y transferencias.
 - V1.4: importes en pesos enteros, como strings decimales `.00` por compatibilidad; cálculos en pesos `bigint` y distribución por resto mayor. Empate al pagador; conjunto por paridad del día (par Meman, impar Paula), también para desembolso 50/50. Responsabilidades persistidas como fuente de verdad, solo recalcular al cambiar monto/fecha/pagador/porcentajes. Ver `finance.ts`, `sql/` y README. La migración se entrega para ejecución manual del propietario; no ejecutarla desde el agente.
 - Fecha funcional en `America/Bogota`, moneda COP. Edición permitida en todas las fechas.
-- No reintroducir presupuestos, recurrencias, gamificación, ingresos, PWA ni otros elementos fuera del MVP.
+- No reintroducir presupuestos, recurrencias, gamificación, ingresos ni otros elementos fuera del MVP. PWA 1.5: Service Worker nativo con caché limitada a offline e iconos; HTML/API siempre en red, sin guardar datos financieros ni interceptar escrituras. Ver README.
 - Todas las modificaciones exigen origen propio; APIs privadas devuelven 401 JSON sin sesión. Login limitado mediante binding de Cloudflare.
 
 ### Verificación

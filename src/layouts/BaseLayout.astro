@@ -15,12 +15,20 @@ const urlAgregar = `/gastos/nuevo?volver=${encodeURIComponent(`${Astro.url.pathn
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="theme-color" content="#f7f8f5" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+		<meta name="apple-mobile-web-app-title" content="Var Casa" />
+		<meta name="application-name" content="Var Casa" />
 		<meta name="robots" content="noindex, nofollow" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<title>{titulo} · Var Casa</title>
 		<ClientRouter />
 		<script is:inline>
 			try { if (localStorage.getItem('var-casa-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}
+			document.querySelector('meta[name="theme-color"]').content = document.documentElement.dataset.theme === 'dark' ? '#151d19' : '#f7f8f5';
 		</script>
 	</head>
 	<body class:list={{ 'con-nav': !ocultarNav }}>
@@ -45,15 +53,20 @@ const urlAgregar = `/gastos/nuevo?volver=${encodeURIComponent(`${Astro.url.pathn
 </html>
 <script>
 	import { alCargar } from '../lib/client';
+	import { registrarPwa } from '../lib/pwa';
+	if (import.meta.env.PROD) registrarPwa();
+	const actualizarColorTema = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
 	alCargar<HTMLButtonElement>('#boton-tema', boton => {
 		const actualizar = () => boton.setAttribute('aria-label', document.documentElement.dataset.theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro');
 		actualizar();
+		actualizarColorTema();
 		boton.addEventListener('click', () => {
 			const tema = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
 			document.documentElement.dataset.theme = tema;
 			try { localStorage.setItem('var-casa-theme', tema); } catch {}
 			document.dispatchEvent(new Event('varcasa:tema'));
 			actualizar();
+			actualizarColorTema();
 		});
 	});
 	let timer: ReturnType<typeof setTimeout>;
@@ -72,39 +85,46 @@ const urlAgregar = `/gastos/nuevo?volver=${encodeURIComponent(`${Astro.url.pathn
 	document.addEventListener('astro:after-swap', () => {
 		delete document.documentElement.dataset.navegando;
 		try { document.documentElement.dataset.theme = localStorage.getItem('var-casa-theme') === 'dark' ? 'dark' : 'light'; } catch {}
+		actualizarColorTema();
 	});
 </script>
 <style>
-	.encabezado { height: 80px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--color-border); max-width: 1400px; margin: auto; }
+	.encabezado { height: calc(80px + var(--safe-top)); padding: var(--safe-top) max(20px, var(--safe-right)) 0 max(20px, var(--safe-left)); display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--color-border); max-width: 1400px; margin: auto; }
 	.marca { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: 1.25rem; font-weight: 750; letter-spacing: -.06em; color: var(--color-text); flex: none; }
 	.marca-simbolo { display: grid; place-items: center; width: 38px; height: 38px; color: var(--color-accent); background: var(--color-soft); border-radius: 12px; }
 	.marca-punto { color: var(--color-accent); }
 	.herramientas { display: flex; align-items: center; gap: 2px; }
-	@media (max-width: 359px) { .encabezado:has(.acceso-actividad) { padding-inline: 14px; gap: 8px; } }
+	@media (max-width: 359px) { .encabezado:has(.acceso-actividad) { padding-left: max(14px, var(--safe-left)); padding-right: max(14px, var(--safe-right)); gap: 8px; } }
 	@media (min-width: 800px) and (max-width: 959px) { .encabezado:has(.acceso-actividad) .pareja { display: none; } }
 	.pareja { display: none; margin-right: 16px; }
 	.avatar { display: inline-grid; place-items: center; width: 34px; height: 34px; font-size: .7rem; font-weight: 650; border-radius: 50%; border: 2px solid var(--color-bg); }
 	.meman-avatar { background: var(--color-meman-soft); color: var(--color-meman); }
 	.paula-avatar { background: var(--color-paula-soft); color: var(--color-paula); margin-left: -7px; }
-	.contenido { min-height: calc(100dvh - 80px); }
+	.contenido { min-height: calc(100dvh - 80px - var(--safe-top)); padding-left: var(--safe-left); padding-right: var(--safe-right); padding-bottom: var(--safe-bottom); }
 	.con-nav .contenido { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 	.nav-escritorio { display: none; }
-	.nav-movil { display: grid; grid-template-columns: repeat(3,1fr); position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+	.nav-movil { display: grid; grid-template-columns: repeat(3,1fr); position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border); padding: 8px max(12px, var(--safe-right)) calc(8px + var(--safe-bottom)) max(12px, var(--safe-left)); }
 	.nav-movil a { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; min-height: 54px; font-size: .65rem; font-weight: 550; text-decoration: none; color: var(--color-text-muted); border-radius: 12px; }
 	.nav-movil a.activa { color: var(--color-accent); background: var(--color-soft); }
-	.agregar-flotante { position: fixed; bottom: calc(88px + env(safe-area-inset-bottom)); right: 20px; z-index: 25; border-radius: 18px; min-height: 54px; box-shadow: 0 4px 12px #122a1820; }
-	.aviso { position: fixed; z-index: 110; left: 50%; bottom: calc(158px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 32px); display: flex; gap: 10px; align-items: center; padding: 13px 18px; border-radius: 14px; background: var(--color-text); color: var(--color-bg); font-size: .85rem; box-shadow: 0 3px 12px #00000015; }
+	.agregar-flotante { position: fixed; bottom: calc(88px + var(--safe-bottom)); right: max(20px, var(--safe-right)); z-index: 25; border-radius: 18px; min-height: 54px; box-shadow: 0 4px 12px #122a1820; }
+	.aviso { position: fixed; z-index: 110; left: calc(var(--safe-left) + (100% - var(--safe-left) - var(--safe-right)) / 2); bottom: calc(158px + var(--safe-bottom)); transform: translateX(-50%); max-width: calc(100% - 32px - var(--safe-left) - var(--safe-right)); display: flex; gap: 10px; align-items: center; padding: 13px 18px; border-radius: 14px; background: var(--color-text); color: var(--color-bg); font-size: .85rem; box-shadow: 0 3px 12px #00000015; }
 	.saltar { position: fixed; left: 12px; top: -80px; z-index: 120; background: var(--color-bg-elevated); padding: 12px; border-radius: 8px; }
-	.saltar:focus { top: 12px; }
+	.saltar:focus { top: calc(12px + var(--safe-top)); left: max(12px, var(--safe-left)); }
 	@media (min-width: 800px) {
-		.encabezado { height: 92px; padding-inline: 40px; }
+		.encabezado { height: calc(92px + var(--safe-top)); padding-left: max(40px, var(--safe-left)); padding-right: max(40px, var(--safe-right)); }
+		.contenido { min-height: calc(100dvh - 92px - var(--safe-top)); }
 		.nav-escritorio { display: flex; gap: 8px; }
 		.nav-escritorio a { padding: 11px 18px; font-size: .85rem; text-decoration: none; color: var(--color-text-muted); border-radius: 10px; }
 		.nav-escritorio a.activa { background: var(--color-soft); color: var(--color-accent); font-weight: 600; }
 		.nav-movil { display: none; }
 		.pareja { display: inline-flex; }
-		.agregar-flotante { right: max(32px, calc((100vw - 1180px) / 2)); bottom: 28px; }
-		.con-nav .contenido { padding-bottom: 80px; }
-		.aviso { bottom: 32px; }
+		.agregar-flotante { right: max(32px, var(--safe-right), calc((100vw - 1180px) / 2)); bottom: calc(28px + var(--safe-bottom)); }
+		.con-nav .contenido { padding-bottom: calc(80px + var(--safe-bottom)); }
+		.aviso { bottom: calc(32px + var(--safe-bottom)); }
+	}
+	@media (min-width: 800px) and (max-width: 959px) {
+		.encabezado { gap: 8px; }
+		.nav-escritorio { gap: 0; }
+		.nav-escritorio a { padding-inline: 10px; }
 	}
 </style>
