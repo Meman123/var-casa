@@ -12,8 +12,8 @@ const tipoReparto = Number(split) === 50 ? 'mitad' : Number(split) === 100 ? 'me
 const volver = rutaRegreso(Astro.url.searchParams.get('volver'), gasto ? `/movimientos?mes=${mes ?? gasto.fecha.slice(0,7)}` : '/');
 const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categorias[0];
 ---
-<form id="form-gasto" class="form-stack" method="post" action="/api/gastos" data-id={gasto?.id ?? ''} data-volver={volver}>
-	<div class="monto-principal"><label for="monto">¿Cuánto fue?</label><div class="entrada-monto"><span aria-hidden="true">$</span><input id="monto" name="monto" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required placeholder="0" value={gasto?.monto ?? ''} autocomplete="off" aria-describedby="moneda" /><span id="moneda">COP</span></div></div>
+<form id="form-gasto" class="form-stack" method="post" action="/api/gastos" data-id={gasto?.id ?? ''} data-original={JSON.stringify(gasto ?? null)} data-volver={volver}>
+	<div class="monto-principal"><label for="monto">¿Cuánto fue?</label><div class="entrada-monto"><span aria-hidden="true">$</span><input id="monto" name="monto" type="number" inputmode="numeric" min="1" max="9999999999" step="1" required placeholder="0" value={gasto?.monto.replace(/\.0+$/, '') ?? ''} autocomplete="off" aria-describedby="moneda" /><span id="moneda">COP</span></div></div>
 	<div class="campo"><label for="descripcion">¿En qué lo gastaron?</label><input id="descripcion" name="descripcion" required maxlength="255" placeholder="Mercado, almuerzo, servicios…" value={gasto?.descripcion ?? ''} autocomplete="off" /></div>
 	<div class="campo"><label for="categoria_id">Categoría</label><div class="categoria-input"><span id="categoria-icono" aria-hidden="true">{categoria && <IconoCategoria icono={categoria.icono} color={categoria.color} />}</span><select id="categoria_id" name="categoria_id" required>{categorias.map(c => <option value={c.id} data-icono={c.icono} data-color={c.color} selected={c.id === categoria?.id}>{c.nombre}{!c.activa ? ' (inactiva)' : ''}</option>)}</select></div></div>
 	<CamposPlantilla plantillas={plantillas} gasto={gasto} />
@@ -25,19 +25,20 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 	</div><div id="reparto-custom" class="fila" hidden={tipoReparto !== 'custom'}>
 		<label class="campo" for="porcentaje-meman">Meman (%)<input id="porcentaje-meman" type="number" inputmode="decimal" min="0" max="100" step="0.01" value={split} disabled={tipoReparto !== 'custom'} required /></label>
 		<label class="campo" for="porcentaje-paula">Paula (%)<input id="porcentaje-paula" type="number" inputmode="decimal" min="0" max="100" step="0.01" value={gasto?.split_paya ?? '50.00'} disabled={tipoReparto !== 'custom'} required /></label>
-	</div><div class="preview-reparto" aria-live="polite" aria-atomic="true"><div><span class="etiqueta-persona meman"><span class="punto-persona"></span>Meman asume</span><strong id="asume-meman" class="numero">—</strong></div><div><span class="etiqueta-persona paula"><span class="punto-persona"></span>Paula asume</span><strong id="asume-paula" class="numero">—</strong></div></div></fieldset>
+	</div><div class="preview-reparto" aria-live="polite" aria-atomic="true"><div><span class="etiqueta-persona meman"><span class="punto-persona"></span>Le corresponde a Meman</span><strong id="asume-meman" class="numero">—</strong></div><div><span class="etiqueta-persona paula"><span class="punto-persona"></span>Le corresponde a Paula</span><strong id="asume-paula" class="numero">—</strong></div></div></fieldset>
 	<details class="opciones-fecha" open={Boolean(gasto)}><summary><span><Icono nombre="calendario" tamano={17} />Fecha <span id="fecha-resumen">{gasto?.fecha ?? 'Hoy'}</span></span><span class="cambiar-fecha">Cambiar</span></summary><div class="campo"><label for="fecha">Fecha del gasto</label><input id="fecha" name="fecha" type="date" required value={gasto?.fecha ?? fechaHoy()} /></div></details>
 	<p id="error-gasto" class="mensaje-error" role="alert" tabindex="-1" hidden></p>
 	<div class="form-acciones"><div class="barra-guardar"><button type="submit" id="guardar-gasto" class="boton boton-primario"><Icono nombre="check" tamano={18} /><span>{gasto ? 'Guardar cambios' : 'Guardar gasto'}</span></button></div><a class="boton boton-texto" href={volver}>Cancelar</a>{gasto && <button type="button" id="eliminar-gasto" class="boton boton-peligro"><Icono nombre="eliminar" tamano={17} />Eliminar gasto</button>}</div>
 </form>
 <script>
 	import { alCargar, solicitar, ocupado, mostrarError, volverConExito } from '../lib/client';
-	import { centavos, decimal, calcularTotales } from '../lib/finance';
+	import { centavos, decimal, resolverResponsabilidades, pesos } from '../lib/finance';
 	import { formatearMonto, fechaHoy } from '../lib/format';
 	import { svgIcono } from '../lib/iconos';
 	import { iniciarPlantillaGasto } from '../lib/expense-template';
 	import type { Gasto, PagadoPor } from '../lib/types';
 	alCargar<HTMLFormElement>('#form-gasto', form => {
+		const original: Gasto | null = JSON.parse(form.dataset.original ?? 'null');
 		const monto = form.elements.namedItem('monto') as HTMLInputElement;
 		const split = form.elements.namedItem('split_meman') as HTMLInputElement;
 		const meman = form.querySelector<HTMLInputElement>('#porcentaje-meman')!;
@@ -58,7 +59,8 @@ const categoria = categorias.find(c => c.id === gasto?.categoria_id) ?? categori
 			let asumem = '—', asumep = '—';
 			try {
 				if (monto.value && monto.validity.valid && split.value) {
-					const totales = calcularTotales([{ monto: monto.value, pagado_por: pagado, split_meman: split.value }]);
+					const sinCambioFinanciero = original && pesos(original.monto) === pesos(monto.value) && original.fecha === fecha.value && original.pagado_por === pagado && centavos(original.split_meman) === centavos(split.value);
+					const totales = sinCambioFinanciero ? original : resolverResponsabilidades({ monto: monto.value, pagado_por: pagado, split_meman: split.value, fecha: fecha.value });
 					asumem = formatearMonto(totales.responsabilidad_meman); asumep = formatearMonto(totales.responsabilidad_paya);
 				}
 			} catch {}

@@ -1,0 +1,37 @@
+---
+import { formatearMonto, formatearFechaCorta } from '../lib/format';
+import { pesos, dinero } from '../lib/finance';
+import type { EstadoCuenta } from '../lib/types';
+const { cuenta } = Astro.props as { cuenta: EstadoCuenta };
+function deuda(valor: string) {
+	const saldo = pesos(valor);
+	return saldo === 0n ? 'Están a mano' : `${saldo > 0n ? 'Paula le debe a Meman' : 'Meman le debe a Paula'} · ${formatearMonto(dinero(saldo < 0n ? -saldo : saldo))}`;
+}
+const diferencia = pesos(cuenta.diferencia_gastos);
+---
+<section class="estado-cuenta" aria-labelledby="titulo-cuenta">
+	<h2 id="titulo-cuenta">Estado de cuenta mensual</h2>
+	<div class="saldos"><div><p class="ayuda">Saldo al inicio del mes</p><strong>{deuda(cuenta.inicial.saldo_meman)}</strong></div></div>
+	<p class="ayuda alcance">Gastos y transferencias del mes completo.{cuenta.actual && ` El saldo actual incluye solo movimientos hasta hoy, ${formatearFechaCorta(cuenta.hasta)}.`}</p>
+	<div class="pagos-gastos">
+		{[{nombre:'Meman',monto:cuenta.periodo.desembolso_meman},{nombre:'Paula',monto:cuenta.periodo.desembolso_paya}].map(p => <div><span>{p.nombre} · Pagó en gastos</span><strong class="numero">{formatearMonto(p.monto)}</strong></div>)}
+	</div>
+	<p class="diferencia">Diferencia generada por los gastos: <strong>{diferencia === 0n ? 'sin deuda adicional' : `${diferencia > 0n ? 'Paula → Meman' : 'Meman → Paula'} · ${formatearMonto(dinero(diferencia < 0n ? -diferencia : diferencia))}`}</strong></p>
+	<div class="transferencias"><h3>Transferencias del mes</h3><p class="ayuda">Entre ustedes; pueden saldar gastos de cualquier mes.</p>
+		<div><span>Meman → Paula</span><strong class="numero">{formatearMonto(cuenta.periodo.transferido_meman)}</strong></div>
+		<div><span>Paula → Meman</span><strong class="numero">{formatearMonto(cuenta.periodo.transferido_paya)}</strong></div>
+	</div>
+	<div class="saldos saldo-final"><p class="ayuda">{cuenta.actual ? 'Saldo actual' : 'Saldo al finalizar el mes'}</p><strong>{deuda(cuenta.final.saldo_meman)}</strong></div>
+</section>
+<style>
+	.estado-cuenta { min-width: 0; }
+	h2 { font-size: 1rem; font-weight: 600; margin-bottom: 18px; }
+	h3 { font-size: .85rem; font-weight: 550; margin-bottom: 5px; }
+	.saldos strong { display: block; font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; margin-top: 5px; }
+	.alcance { margin-top: 18px; }
+	.pagos-gastos > div,.transferencias > div { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; font-size: .78rem; }
+	.numero { font-weight: 550; overflow-wrap: anywhere; text-align: right; }
+	.diferencia { font-size: .75rem; color: var(--color-text-muted); margin-top: 16px; }
+	.diferencia strong { font-weight: 550; color: var(--color-text); }
+	.transferencias,.saldo-final { border-top: 1px solid var(--color-border); padding-top: 18px; margin-top: 18px; }
+</style>

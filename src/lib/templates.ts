@@ -1,5 +1,5 @@
 import { AppError } from './errors.ts';
-import { centavos, decimal } from './finance.ts';
+import { pesos, dinero } from './finance.ts';
 import { idValido, importe, objeto, texto } from './validation.ts';
 import type { ConceptoPlantilla, DetallePlantilla, SeleccionConcepto } from './types.ts';
 
@@ -31,13 +31,13 @@ export function calcularPlantilla(seleccion: SeleccionConcepto[], fuente: readon
 		if (!concepto) throw new AppError('Un concepto no pertenece a esta categoría o ya no está disponible.');
 		const precio = importe(concepto.precio_unitario, 'Precio unitario');
 		if (!item.cantidad) continue;
-		const subtotal = centavos(precio) * BigInt(item.cantidad);
+		const subtotal = pesos(precio) * BigInt(item.cantidad);
 		total += subtotal;
-		if (total > 999999999999n) throw new AppError('El total supera el monto permitido.');
-		detalle.push({ concepto_id: concepto.concepto_id, nombre: concepto.nombre, cantidad: item.cantidad, precio_unitario: concepto.precio_unitario, subtotal: decimal(subtotal) });
+		if (total > 9999999999n) throw new AppError('El total supera el monto permitido.');
+		detalle.push({ concepto_id: concepto.concepto_id, nombre: concepto.nombre, cantidad: item.cantidad, precio_unitario: concepto.precio_unitario, subtotal: dinero(subtotal) });
 	}
 	if (total <= 0n) throw new AppError('Selecciona al menos un concepto con cantidad mayor que cero.');
-	return { detalle, monto: decimal(total) };
+	return { detalle, monto: dinero(total) };
 }
 export function fuenteActual(conceptos: ConceptoPlantilla[]) { return conceptos.map(c => ({ concepto_id: c.id, nombre: c.nombre, precio_unitario: c.precio_unitario })); }
 export function descripcionPlantilla(detalle: readonly { nombre: string; cantidad: number }[]) {

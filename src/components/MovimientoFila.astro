@@ -11,7 +11,7 @@ const href = `${gasto ? '/gastos' : '/transferencias'}/${dato.id}/editar?volver=
 const nombre = (persona: string) => persona === 'meman' ? 'Meman' : persona === 'paya' ? 'Paula' : 'Ambos';
 const porcentaje = (valor: string) => Number(valor).toLocaleString('es-CO', { maximumFractionDigits: 2 });
 const etiquetaAccesible = m.tipo==='gasto'
-	? `Editar gasto: ${descripcion}, ${formatearMonto(dato.monto)}, ${m.datos.categoria_nombre}, ${dato.fecha}. Pagó ${nombre(m.datos.pagado_por)}. Meman asume ${porcentaje(m.datos.split_meman)} por ciento y Paula ${porcentaje(m.datos.split_paya)} por ciento.`
+	? `Editar gasto: ${descripcion}, ${formatearMonto(dato.monto)}, ${m.datos.categoria_nombre}, ${dato.fecha}. Pagó ${nombre(m.datos.pagado_por)}. Le corresponde a Meman ${porcentaje(m.datos.split_meman)} por ciento y Paula ${porcentaje(m.datos.split_paya)} por ciento.`
 	: `Editar transferencia: ${descripcion}, ${formatearMonto(dato.monto)}, ${dato.fecha}. De ${nombre(m.datos.de_quien)} para ${nombre(m.datos.a_quien)}.`;
 ---
 <a href={href} class:list={['movimiento', { transferencia: !gasto }]} aria-label={etiquetaAccesible}>

@@ -37,12 +37,12 @@ export function describirActividad(evento: EventoActividad): string {
 
 export const camposActividad: Record<string,string> = {
 	id:'Identificador', categoria_id:'Categoría', nombre:'Nombre', icono:'Icono', color:'Color', activa:'Activa',
-	descripcion:'Descripción', monto:'Monto', fecha:'Fecha', pagado_por:'Pagó', split_meman:'Responsabilidad de Meman', split_paya:'Responsabilidad de Paula',
+	descripcion:'Descripción', monto:'Monto', fecha:'Fecha', pagado_por:'Pagó en gastos', split_meman:'Distribución de Meman', split_paya:'Distribución de Paula', responsabilidad_meman:'Le corresponde a Meman', responsabilidad_paya:'Le corresponde a Paula',
 	de_quien:'Transfiere', a_quien:'Recibe', created_at:'Creado', updated_at:'Actualizado', precio_unitario:'Precio unitario', orden:'Orden', activo:'Activo', detalle_plantilla:'Conceptos',
 };
 export function valorActividad(campo: string, valor: unknown): string {
 	if (valor===null || valor===undefined) return '—';
-	if (campo==='monto' || campo==='precio_unitario') return importe(valor);
+	if (campo==='monto' || campo==='precio_unitario' || campo.startsWith('responsabilidad_')) return importe(valor);
 	if (campo==='pagado_por') return valor==='conjunto' ? 'Ambos' : persona(valor);
 	if (campo==='de_quien' || campo==='a_quien') return persona(valor);
 	if (campo==='activa' || campo==='activo') return valor ? 'Sí' : 'No';

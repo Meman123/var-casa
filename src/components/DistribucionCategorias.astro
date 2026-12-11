@@ -2,12 +2,13 @@
 import Icono from './Icono.astro';
 import IconoCategoria from './IconoCategoria.astro';
 import { formatearMonto } from '../lib/format';
+import { sumarImportes, porcentajeResponsabilidad } from '../lib/finance';
 import type { Distribucion } from '../lib/types';
 const { distribucion } = Astro.props as { distribucion: Distribucion[] };
-const total = distribucion.reduce((sum,c) => sum+Number(c.total),0);
+const total = sumarImportes(distribucion.map(c => c.total));
 ---
 <section class="distribucion" aria-labelledby="titulo-categorias"><div class="seccion-cabecera"><h2 id="titulo-categorias">¿En qué se fue?</h2><span class="ayuda">Por categoría</span></div>
-	{distribucion.length ? <div class="categorias">{distribucion.map(c => <div class="categoria"><IconoCategoria icono={c.icono} color={c.color} tamano="chico" /><div class="categoria-datos"><div class="categoria-linea"><span>{c.nombre}</span><strong class="numero">{formatearMonto(c.total)}</strong></div><div class="barra-fondo" aria-hidden="true"><span style={{ width: `${Number(c.total)/total*100}%`, background: c.color }}></span></div><span class="porcentaje">{(Number(c.total)/total*100).toLocaleString('es-CO',{maximumFractionDigits:1})}% del mes</span></div></div>)}</div> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="estadisticas" /></span><h3>Aún no hay gastos que repartir</h3><p>Cuando registren un gasto, verán aquí cómo se distribuye.</p></div>}
+	{distribucion.length ? <div class="categorias">{distribucion.map(c => <div class="categoria"><IconoCategoria icono={c.icono} color={c.color} tamano="chico" /><div class="categoria-datos"><div class="categoria-linea"><span>{c.nombre}</span><strong class="numero">{formatearMonto(c.total)}</strong></div><div class="barra-fondo" aria-hidden="true"><span style={{ width: `${Number(porcentajeResponsabilidad(c.total,total))}%`, background: c.color }}></span></div><span class="porcentaje">{(Number(porcentajeResponsabilidad(c.total,total))).toLocaleString('es-CO',{maximumFractionDigits:1})}% del mes</span></div></div>)}</div> : <div class="estado-vacio"><span class="vacio-icono"><Icono nombre="estadisticas" /></span><h3>Aún no hay gastos que repartir</h3><p>Cuando registren un gasto, verán aquí cómo se distribuye.</p></div>}
 </section>
 <style>
 	.distribucion { min-width: 0; }

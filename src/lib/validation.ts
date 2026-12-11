@@ -17,11 +17,17 @@ export function idValido(valor: unknown): number {
 	if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) throw new AppError('ID inválido.');
 	return id;
 }
-export function importe(valor: unknown, campo = 'Monto', maximo = 999999999999n, permitirCero = false): string {
+function porcentaje(valor: unknown, campo: string, maximo = 10000n, permitirCero = true): string {
 	if ((typeof valor !== 'string' && typeof valor !== 'number') || !/^\d{1,10}(\.\d{1,2})?$/.test(String(valor))) throw new AppError(`${campo}: usa un decimal con hasta dos cifras decimales.`);
 	const cents = centavos(String(valor));
 	if (cents < (permitirCero ? 0n : 1n) || cents > maximo) throw new AppError(`${campo}: fuera del rango permitido.`);
 	return decimal(cents);
+}
+export function importe(valor: unknown, campo = 'Monto'): string {
+	if ((typeof valor !== 'string' && typeof valor !== 'number') || !/^\d{1,10}(\.0{1,2})?$/.test(String(valor))) throw new AppError(`${campo}: usa pesos enteros, sin fracciones.`);
+	const monto = BigInt(String(valor).split('.')[0]);
+	if (monto <= 0n || monto > 9999999999n) throw new AppError(`${campo}: fuera del rango permitido.`);
+	return `${monto}.00`;
 }
 export function fechaValida(valor: unknown): string {
 	if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor) || valor < '0001-01-01' || valor > '9999-12-31') throw new AppError('Fecha inválida (YYYY-MM-DD).');
@@ -40,8 +46,8 @@ function persona(valor: unknown): Persona {
 export function pagador(valor: unknown): PagadoPor { return valor === 'conjunto' ? valor : persona(valor); }
 export function validarBaseGasto(valor: unknown): Omit<NuevoGasto, 'monto'> {
 	const b = objeto(valor);
-	const split_meman = importe(b.split_meman ?? '50', 'Porcentaje Meman', 10000n, true);
-	const split_paya = importe(b.split_paya ?? decimal(10000n - centavos(split_meman)), 'Porcentaje Paula', 10000n, true);
+	const split_meman = porcentaje(b.split_meman ?? '50', 'Porcentaje Meman');
+	const split_paya = porcentaje(b.split_paya ?? decimal(10000n - centavos(split_meman)), 'Porcentaje Paula');
 	if (centavos(split_meman) + centavos(split_paya) !== 10000n) throw new AppError('La división debe sumar 100%.');
 	return { categoria_id: idValido(b.categoria_id), descripcion: texto(b.descripcion, 'Descripción', 255), fecha: fechaValida(b.fecha ?? fechaHoy()), pagado_por: pagador(b.pagado_por), split_meman, split_paya };
 }

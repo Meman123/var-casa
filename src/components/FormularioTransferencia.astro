@@ -1,11 +1,11 @@
 ---
 import Icono from './Icono.astro';
 import { fechaHoy } from '../lib/format';
-import { centavos } from '../lib/finance';
+import { pesos } from '../lib/finance';
 import { rutaRegreso } from '../lib/ui';
 import type { Transferencia } from '../lib/types';
 const { transferencia, saldo = '0.00' } = Astro.props as { transferencia?: Transferencia; saldo?: string };
-const de = transferencia?.de_quien ?? (centavos(saldo)>0n ? 'paya' : 'meman');
+const de = transferencia?.de_quien ?? (pesos(saldo)>0n ? 'paya' : 'meman');
 const a = de === 'meman' ? 'paya' : 'meman';
 const volver = rutaRegreso(Astro.url.searchParams.get('volver'),'/');
 ---
@@ -16,7 +16,7 @@ const volver = rutaRegreso(Astro.url.searchParams.get('volver'),'/');
 		<button id="cambiar-direccion" type="button" class="boton-icono" aria-label="Intercambiar quién transfiere y quién recibe"><Icono nombre="movimientos" tamano={20} /></button>
 		<div id="persona-destino" class:list={['persona-transferencia', a === 'meman' ? 'meman' : 'paula']}><span class="avatar">{a === 'meman' ? 'M' : 'P'}</span><span class="rol">Recibe</span><strong class="nombre">{a === 'meman' ? 'Meman' : 'Paula'}</strong></div>
 	</div></fieldset>
-	<div class="monto-transferencia"><label for="monto-transferencia">Monto de la transferencia</label><div><span aria-hidden="true">$</span><input id="monto-transferencia" name="monto" type="number" min="0.01" max="9999999999.99" step="0.01" inputmode="decimal" required placeholder="0" value={transferencia?.monto ?? (centavos(saldo)!==0n ? saldo.replace('-','') : '')} /><span>COP</span></div>{!transferencia && centavos(saldo)!==0n && <p class="ayuda">Este monto liquida el saldo. Puedes cambiarlo para hacer un abono.</p>}</div>
+	<div class="monto-transferencia"><label for="monto-transferencia">Monto de la transferencia</label><div><span aria-hidden="true">$</span><input id="monto-transferencia" name="monto" type="number" min="1" max="9999999999" step="1" inputmode="numeric" required placeholder="0" value={transferencia?.monto.replace(/\.0+$/, '') ?? (pesos(saldo)!==0n ? saldo.replace('-','').replace(/\.0+$/, '') : '')} /><span>COP</span></div>{!transferencia && pesos(saldo)!==0n && <p class="ayuda">Este monto liquida el saldo. Puedes cambiarlo para hacer un abono.</p>}</div>
 	<div class="campo"><label for="fecha-transferencia">Fecha</label><input id="fecha-transferencia" name="fecha" type="date" required value={transferencia?.fecha ?? fechaHoy()} /></div>
 	<div class="campo"><label for="descripcion-transferencia">Nota <span class="texto-muted">(opcional)</span></label><input id="descripcion-transferencia" name="descripcion" maxlength="255" placeholder="Por ejemplo: abono de la semana" value={transferencia?.descripcion ?? ''} /></div>
 	<p id="error-transferencia" class="mensaje-error" role="alert" tabindex="-1" hidden></p>

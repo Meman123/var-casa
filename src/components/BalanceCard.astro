@@ -1,11 +1,12 @@
 ---
 import Icono from './Icono.astro';
-import { formatearMonto } from '../lib/format';
-import { centavos, decimal } from '../lib/finance';
-import type { Saldo } from '../lib/types';
-const { balance } = Astro.props as { balance: Saldo };
-const saldo = centavos(balance.saldo_meman);
-const monto = decimal(saldo < 0n ? -saldo : saldo);
+import { formatearMonto, formatearFechaCorta, antiguedadTransferencia } from '../lib/format';
+import { pesos, dinero } from '../lib/finance';
+import type { Saldo, Transferencia } from '../lib/types';
+import { nombresPersonas } from '../lib/activity';
+const { balance, ultima } = Astro.props as { balance: Saldo; ultima?: Transferencia | null };
+const saldo = pesos(balance.saldo_meman);
+const monto = dinero(saldo < 0n ? -saldo : saldo);
 const aMano = saldo === 0n;
 ---
 <section class:list={['saldo', { saldado: aMano }]} aria-labelledby="titulo-saldo">
@@ -16,6 +17,7 @@ const aMano = saldo === 0n;
 	<p class="saldo-ayuda">{aMano ? 'Todo al día. Un gasto menos de qué preocuparse.' : 'Una transferencia y sus cuentas quedan al día.'}</p>
 	<a class:list={['boton', aMano ? 'boton-secundario' : 'boton-primario']} href="/transferencias/nueva?volver=%2F"><Icono nombre="movimientos" tamano={18} />Registrar transferencia<Icono nombre="flecha" tamano={18} /></a>
 	<p class="nota-global">Incluye todos los meses</p>
+	{ultima && <p class="ultima-transferencia"><span>Última transferencia · <time datetime={ultima.fecha} title={formatearFechaCorta(ultima.fecha)}>{antiguedadTransferencia(ultima.fecha)}</time></span><span>{nombresPersonas[ultima.de_quien]} → {nombresPersonas[ultima.a_quien]} · <strong class="numero">{formatearMonto(ultima.monto)}</strong></span></p>}
 </section>
 <style>
 	.saldo { border-radius: 24px; background: var(--color-soft); padding: 24px; }
@@ -33,5 +35,7 @@ const aMano = saldo === 0n;
 	.saldo-ayuda { font-size: .8rem; color: var(--color-text-muted); margin-bottom: 22px; }
 	.boton { width: 100%; justify-content: space-between; font-size: .82rem; padding-inline: 15px; }
 	.nota-global { color: var(--color-text-muted); font-size: .65rem; text-align: center; margin-top: 12px; }
+	.ultima-transferencia { display: grid; gap: 5px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--color-border); font-size: .72rem; color: var(--color-text-muted); }
+	.ultima-transferencia strong { font-weight: 550; }
 	@media (min-width: 800px) { .saldo { padding: 32px; } .saldo-cabecera { margin-bottom: 36px; } }
 </style>

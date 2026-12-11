@@ -3,16 +3,22 @@
 const formateadorMoneda = new Intl.NumberFormat('es-CO', {
 	style: 'currency',
 	currency: 'COP',
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2,
+	minimumFractionDigits: 0,
+	maximumFractionDigits: 0,
 });
 
 export function formatearMonto(monto: number | string): string {
-	const valor = typeof monto === 'number' ? monto.toFixed(2) : monto;
-	const [entero, fraccion = '00'] = valor.split('.');
-	const numero = BigInt(entero);
-	const base = numero === 0n && valor.startsWith('-') ? -0 : numero;
-	return formateadorMoneda.formatToParts(base).map(p => p.type === 'fraction' ? fraccion.padEnd(2, '0') : p.value).join('');
+	const valor = String(monto);
+	if (!/^-?\d+(\.\d+)?$/.test(valor)) throw new Error('Importe inválido.');
+	const [entero, fraccion = ''] = valor.replace(/^-/, '').split('.');
+	// Auditorías antiguas pueden contener fracciones: solo su presentación redondea.
+	const numero = (BigInt(entero) + (fraccion[0] >= '5' ? 1n : 0n)) * (valor.startsWith('-') ? -1n : 1n);
+	return formateadorMoneda.format(numero).replace(/\s/g,'');
+}
+
+export function antiguedadTransferencia(fecha: string, ahora = new Date()): string {
+	const dias = Math.round((Date.parse(`${fechaHoy(ahora)}T00:00:00Z`)-Date.parse(`${fecha}T00:00:00Z`))/86400000);
+	return dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
 }
 
 const NOMBRES_MES = [

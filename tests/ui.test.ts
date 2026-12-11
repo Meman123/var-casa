@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moverMes, rutaRegreso, tipoMovimiento } from '../src/lib/ui.ts';
-import { calcularTotales } from '../src/lib/finance.ts';
+import { resolverResponsabilidades } from '../src/lib/finance.ts';
 
 test('selector mensual cruza años y respeta los límites de fechas', () => {
 	assert.equal(moverMes('2026-12',1),'2027-01');
@@ -20,8 +20,8 @@ test('filtro visual solo permite los tres tipos disponibles', () => {
 	assert.equal(tipoMovimiento(null),'todos');
 	assert.equal(tipoMovimiento('otro'),'todos');
 });
-test('vista previa precisa usa la regla financiera existente y conserva centavos', () => {
-	const preview=calcularTotales([{monto:'123456.78',split_meman:'33.33',pagado_por:'conjunto'}]);
-	assert.equal(preview.responsabilidad_meman,'41148.14');
-	assert.equal(preview.responsabilidad_paya,'82308.64');
+test('vista previa precisa usa la regla financiera existente y conserva pesos', () => {
+	const preview=resolverResponsabilidades({monto:'123457',split_meman:'33.33',pagado_por:'conjunto',fecha:'2026-12-10'});
+	assert.equal(preview.responsabilidad_meman,'41148.00');
+	assert.equal(preview.responsabilidad_paya,'82309.00');
 });

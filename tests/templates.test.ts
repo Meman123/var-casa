@@ -8,7 +8,7 @@ import { describirActividad, valorActividad } from '../src/lib/activity.ts';
 import { filtrosActividad } from '../src/lib/validation.ts';
 
 const categoria = { nombre: 'Servicios por unidad', icono: null, color: null };
-const concepto = { categoria_id: 1, nombre: 'Unidad A', precio_unitario: '9000.25', orden: 0, activo: true };
+const concepto = { categoria_id: 1, nombre: 'Unidad A', precio_unitario: '9000.00', orden: 0, activo: true };
 const gasto = { categoria_id: 1, descripcion: '2 × Unidad A', monto: '1.00', fecha: '2026-12-10', pagado_por: 'meman', split_meman: '30.25', split_paya: '69.75' };
 async function preparar() {
 	const db = new ClienteAuditoria(), api = db.api();
@@ -37,15 +37,15 @@ test('conceptos crean, editan, ordenan, desactivan y reactivan con snapshots aud
 	assert.equal(creacion.entidad, 'plantilla_concepto'); assert.equal(creacion.accion, 'create');
 	assert.equal(creacion.actor, 'paya'); assert.equal(creacion.origen, 'web'); assert.equal(creacion.datos_anteriores, null);
 	assert.ok(creacion.datos_nuevos!.created_at); assert.ok(creacion.datos_nuevos!.updated_at);
-	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.50', orden: 4, activo: false }, true);
+	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.00', orden: 4, activo: false }, true);
 	const cambio = db.eventos.at(-1)!;
 	assert.deepEqual(cambio.datos_anteriores, creacion.datos_nuevos);
 	assert.equal(cambio.datos_nuevos!.activo, false); assert.equal(cambio.datos_nuevos!.orden, 4);
 	assert.match(describirActividad(cambio), /desactivó/);
-	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.50', orden: 4 }, true);
+	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.00', orden: 4 }, true);
 	assert.match(describirActividad(db.eventos.at(-1)!), /reactivó/);
 	const antes = structuredClone(db.filas), eventos = db.eventos.length;
-	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.50', orden: 4 }, true);
+	await api.guardarConcepto({ ...concepto, id: 1, nombre: 'Unidad B', precio_unitario: '10000.00', orden: 4 }, true);
 	assert.deepEqual(db.filas, antes); assert.equal(db.eventos.length, eventos);
 	assert.ok(db.llamadas.some(c => c.sql.includes('public.plantilla_conceptos') && c.sql.includes('FOR UPDATE')));
 });
@@ -55,12 +55,12 @@ test('valida nombre, precio, orden, estado y categoría de conceptos', () => {
 });
 
 test('cantidades y subtotales exactos, omite ceros y genera descripción editable', () => {
-	const fuente = [{ concepto_id: 1, nombre: 'A', precio_unitario: '0.10' }, { concepto_id: 2, nombre: 'B', precio_unitario: '9000.25' }, { concepto_id: 3, nombre: 'C', precio_unitario: '10.00' }];
+	const fuente = [{ concepto_id: 1, nombre: 'A', precio_unitario: '10.00' }, { concepto_id: 2, nombre: 'B', precio_unitario: '9000.00' }, { concepto_id: 3, nombre: 'C', precio_unitario: '10.00' }];
 	const r = calcularPlantilla(validarSeleccion([{ concepto_id: 1, cantidad: 3 }, { concepto_id: 2, cantidad: 2 }, { concepto_id: 3, cantidad: 0 }]), fuente);
-	assert.equal(r.monto, '18000.80'); assert.equal(r.detalle[0].subtotal, '0.30'); assert.equal(r.detalle.length, 2);
+	assert.equal(r.monto, '18030.00'); assert.equal(r.detalle[0].subtotal, '30.00'); assert.equal(r.detalle.length, 2);
 	assert.equal(descripcionPlantilla(r.detalle), '3 × A, 2 × B');
 	assert.throws(() => calcularPlantilla([{ concepto_id: 1, cantidad: 0 }], fuente), /mayor que cero/);
-	assert.throws(() => calcularPlantilla([{ concepto_id: 2, cantidad: 10000 }], [{ ...fuente[1], precio_unitario: '9999999999.99' }]), /supera/);
+	assert.throws(() => calcularPlantilla([{ concepto_id: 2, cantidad: 10000 }], [{ ...fuente[1], precio_unitario: '9999999999.00' }]), /supera/);
 });
 
 test('rechaza negativos, decimales, exceso, duplicados, IDs inválidos y precios manipulados', () => {
@@ -75,14 +75,14 @@ test('rechaza negativos, decimales, exceso, duplicados, IDs inválidos y precios
 test('gasto calculado ignora el total cliente y audita un solo movimiento con el detalle persistido', async () => {
 	const { api, db, plantilla } = await preparar();
 	const r = await api.guardarGasto({ ...gasto, plantilla });
-	assert.equal(r.monto, '18000.50'); assert.equal(r.detalle_plantilla!.length, 1);
-	assert.equal(r.detalle_plantilla![0].precio_unitario, '9000.25'); assert.equal(r.detalle_plantilla![0].subtotal, '18000.50');
+	assert.equal(r.monto, '18000.00'); assert.equal(r.detalle_plantilla!.length, 1);
+	assert.equal(r.detalle_plantilla![0].precio_unitario, '9000.00'); assert.equal(r.detalle_plantilla![0].subtotal, '18000.00');
 	assert.equal(db.filas.gastos.length, 1); assert.equal(db.eventos.at(-1)!.entidad, 'gasto');
 	assert.equal(db.eventos.at(-1)!.actor, 'paya'); assert.equal(r.pagado_por, 'meman');
 	assert.deepEqual(db.eventos.at(-1)!.datos_nuevos!.detalle_plantilla, r.detalle_plantilla);
 	assert.ok(db.llamadas.some(c => c.sql.includes('FROM plantilla_conceptos') && c.sql.includes('FOR SHARE')));
 	const totales = calcularTotales([r]), saldo = calcularSaldo([r], []);
-	assert.equal(totales.total_gastado, '18000.50'); assert.equal(totales.responsabilidad_meman, '5445.15'); assert.equal(saldo.saldo_meman, '12555.35');
+	assert.equal(totales.total_gastado, '18000.00'); assert.equal(totales.responsabilidad_meman, '5445.00'); assert.equal(saldo.saldo_meman, '12555.00');
 });
 
 test('categoría con plantilla admite gastos manuales y no guarda detalles recibidos del cliente', async () => {
@@ -134,7 +134,7 @@ test('editar cantidades usa exclusivamente precios históricos persistidos y omi
 	await api.guardarConcepto({ ...concepto, id: 1, precio_unitario: '20000.00' }, true);
 	const p = { modo: 'historico', conceptos: [{ concepto_id: 1, cantidad: 3 }] };
 	const editado = await api.guardarGasto({ ...gasto, id: original.id, plantilla: p }, true);
-	assert.equal(editado.monto, '27000.75'); assert.equal(editado.detalle_plantilla![0].precio_unitario, '9000.25');
+	assert.equal(editado.monto, '27000.00'); assert.equal(editado.detalle_plantilla![0].precio_unitario, '9000.00');
 	await assert.rejects(api.guardarGasto({ ...gasto, id: original.id, plantilla: { ...p, conceptos: [{ concepto_id: 1, cantidad: 3, precio_unitario: '1.00' }] } }, true), /servidor/);
 	await assert.rejects(api.guardarGasto({ ...gasto, id: original.id, plantilla: { ...p, conceptos: [{ concepto_id: 999, cantidad: 1 }] } }, true));
 	const cantidad = db.eventos.length;
@@ -145,10 +145,10 @@ test('editar cantidades usa exclusivamente precios históricos persistidos y omi
 test('JSON histórico numérico se conserva intacto para una edición sin cambio de cantidades', async () => {
 	const { api, db, plantilla } = await preparar();
 	const original = await api.guardarGasto({ ...gasto, plantilla });
-	const detalle = [{ concepto_id: 1, nombre: 'Precio antiguo', cantidad: 2, precio_unitario: 3.15, subtotal: 6.3 }];
-	db.filas.gastos[0].detalle_plantilla = detalle; db.filas.gastos[0].monto = 6.3;
+	const detalle = [{ concepto_id: 1, nombre: 'Precio antiguo', cantidad: 2, precio_unitario: 3, subtotal: 6 }];
+	db.filas.gastos[0].detalle_plantilla = detalle; db.filas.gastos[0].monto = 6;
 	const editado = await api.guardarGasto({ ...gasto, id: original.id, plantilla: { modo: 'historico', conceptos: [{ concepto_id: 1, cantidad: 2 }] } }, true);
-	assert.deepEqual(editado.detalle_plantilla, detalle); assert.equal(editado.monto, '6.30');
+	assert.deepEqual(editado.detalle_plantilla, detalle); assert.equal(editado.monto, '6.00');
 });
 
 test('cambio de categoría y conversión manual requieren intención explícita y eliminan el detalle', async () => {
@@ -157,8 +157,8 @@ test('cambio de categoría y conversión manual requieren intención explícita 
 	await api.guardarCategoria({ ...categoria, nombre: 'Convencional' });
 	await assert.rejects(api.guardarGasto({ ...gasto, id: original.id, categoria_id: 2 }, true), /Confirma/);
 	await assert.rejects(api.guardarGasto({ ...gasto, id: original.id, categoria_id: 2, plantilla: { modo: 'historico', conceptos: [{ concepto_id: 1, cantidad: 1 }] } }, true), /histórico/);
-	const manual = await api.guardarGasto({ ...gasto, id: original.id, categoria_id: 2, monto: '123.45', plantilla: null }, true);
-	assert.equal(manual.detalle_plantilla, null); assert.equal(manual.monto, '123.45');
+	const manual = await api.guardarGasto({ ...gasto, id: original.id, categoria_id: 2, monto: '123.00', plantilla: null }, true);
+	assert.equal(manual.detalle_plantilla, null); assert.equal(manual.monto, '123.00');
 	await assert.rejects(api.guardarGasto({ ...gasto, plantilla: { modo: 'historico', conceptos: [{ concepto_id: 1, cantidad: 1 }] } }), /histórico/);
 });
 
@@ -188,13 +188,13 @@ test('fallo principal no genera auditoría, y el historial permite filtrar conce
 
 test('el gasto guarda solo cantidades positivas y la edición elimina conceptos llevados a cero', async () => {
 	const { api, plantilla } = await preparar();
-	await api.guardarConcepto({ ...concepto, nombre: 'Unidad B', precio_unitario: '0.10' });
+	await api.guardarConcepto({ ...concepto, nombre: 'Unidad B', precio_unitario: '10.00' });
 	const actual = (await api.plantillas())[0];
 	const r = await api.guardarGasto({ ...gasto, plantilla: { ...plantilla, revision: actual.revision, conceptos: [{ concepto_id: 1, cantidad: 0 }, { concepto_id: 2, cantidad: 3 }] } });
-	assert.equal(r.monto, '0.30'); assert.deepEqual(r.detalle_plantilla!.map(d => d.concepto_id), [2]);
+	assert.equal(r.monto, '30.00'); assert.deepEqual(r.detalle_plantilla!.map(d => d.concepto_id), [2]);
 	const dos = await api.guardarGasto({ ...gasto, plantilla: { ...plantilla, revision: actual.revision, conceptos: [{ concepto_id: 1, cantidad: 1 }, { concepto_id: 2, cantidad: 1 }] } });
 	const editado = await api.guardarGasto({ ...gasto, id: dos.id, plantilla: { modo: 'historico', conceptos: [{ concepto_id: 1, cantidad: 0 }, { concepto_id: 2, cantidad: 4 }] } }, true);
-	assert.equal(editado.monto, '0.40'); assert.deepEqual(editado.detalle_plantilla!.map(d => d.concepto_id), [2]);
+	assert.equal(editado.monto, '40.00'); assert.deepEqual(editado.detalle_plantilla!.map(d => d.concepto_id), [2]);
 });
 
 test('retirar todos los conceptos invalida la revisión y exige elección manual explícita', async () => {
@@ -214,10 +214,10 @@ test('sustituir la categoría usa el nuevo catálogo confirmado y audita ambos d
 	const { api, db, plantilla } = await preparar();
 	const original = await api.guardarGasto({ ...gasto, plantilla });
 	await api.guardarCategoria({ ...categoria, nombre: 'Nueva categoría' });
-	await api.guardarConcepto({ ...concepto, categoria_id: 2, nombre: 'Unidad nueva', precio_unitario: '1.25' });
+	await api.guardarConcepto({ ...concepto, categoria_id: 2, nombre: 'Unidad nueva', precio_unitario: '2.00' });
 	const actual = (await api.plantillas(2))[0];
 	const editado = await api.guardarGasto({ ...gasto, id: original.id, categoria_id: 2, plantilla: { modo: 'actual', revision: actual.revision, conceptos: [{ concepto_id: 2, cantidad: 4 }] } }, true);
-	assert.equal(editado.monto, '5.00'); assert.equal(editado.detalle_plantilla![0].nombre, 'Unidad nueva');
+	assert.equal(editado.monto, '8.00'); assert.equal(editado.detalle_plantilla![0].nombre, 'Unidad nueva');
 	assert.deepEqual(db.eventos.at(-1)!.datos_anteriores!.detalle_plantilla, original.detalle_plantilla);
 	assert.deepEqual(db.eventos.at(-1)!.datos_nuevos!.detalle_plantilla, editado.detalle_plantilla);
 });

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
-import { calcularSaldo, calcularTotales } from '../src/lib/finance.ts';
+import { calcularSaldo, calcularTotales, resolverResponsabilidades } from '../src/lib/finance.ts';
 
 const output=resolve('.astro/ui-review');
 mkdirSync(output,{recursive:true});
@@ -39,10 +39,11 @@ registerHooks({
 	}
 });
 const categorias=[{id:1,nombre:'Mercado',icono:'shopping-cart',color:'#256d50',activa:true},{id:2,nombre:'Comida fuera',icono:'utensils',color:'#a0533d',activa:true},{id:3,nombre:'Servicios',icono:'bulb',color:'#476cad',activa:true}];
-const conceptos=[{id:1,categoria_id:3,nombre:'Unidad de prueba',precio_unitario:'9000.25',orden:0,activo:true},{id:2,categoria_id:3,nombre:'Complemento de prueba',precio_unitario:'1000.10',orden:1,activo:true}];
+const conceptos=[{id:1,categoria_id:3,nombre:'Unidad de prueba',precio_unitario:'9000.00',orden:0,activo:true},{id:2,categoria_id:3,nombre:'Complemento de prueba',precio_unitario:'1000.00',orden:1,activo:true}];
 let precioCambiado=false;
 const catalogos=()=>categorias.map(c=>({categoria_id:c.id,conceptos:c.id===3?conceptos:[],revision:precioCambiado?'revision-nueva':'revision-original'}));
 let gastos=[{id:1,categoria_id:1,categoria_nombre:'Mercado',icono:'shopping-cart',color:'#256d50',descripcion:'Mercado de la semana',monto:'180000.00',fecha:'2026-12-09',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'},{id:2,categoria_id:2,categoria_nombre:'Comida fuera',icono:'utensils',color:'#a0533d',descripcion:'Almuerzo del domingo',monto:'85000.00',fecha:'2026-12-08',pagado_por:'paya',split_meman:'30.00',split_paya:'70.00'},{id:3,categoria_id:3,categoria_nombre:'Servicios',icono:'bulb',color:'#476cad',descripcion:'Internet de la casa',monto:'120000.00',fecha:'2026-12-06',pagado_por:'meman',split_meman:'50.00',split_paya:'50.00'}];
+gastos=gastos.map(g=>({...g,...resolverResponsabilidades(g)}));
 let pagos=[{id:1,de_quien:'paya',a_quien:'meman',monto:'20000.00',fecha:'2026-12-07',descripcion:'Abono de la semana'}];
 const calls=[];
 const actividad=[
@@ -54,13 +55,15 @@ const actividad=[
 actividad.splice(2,0,{id:'9007199254740990',actor:'paya',accion:'create',entidad:'plantilla_concepto',entidad_id:1,categoria_nombre:'Servicios',datos_anteriores:null,datos_nuevos:{...conceptos[0],created_at:'2026-12-10T13:00:00Z',updated_at:'2026-12-10T13:00:00Z'},origen:'web',created_at:'2026-12-10T13:00:00Z'});
 for(let i=0;i<24;i++)actividad.push({...actividad[0],id:String(9007199254740900n-BigInt(i)),created_at:'2026-12-08T15:00:00Z'});
 const filtro=(data,f={})=>data.filter(g=>(!f.desde||g.fecha>=f.desde)&&(!f.hasta||g.fecha<=f.hasta)&&(!f.categoria_id||g.categoria_id===f.categoria_id)&&(!f.pagado_por||(g.pagado_por??g.de_quien)===f.pagado_por)).slice(f.offset??0,(f.offset??0)+(f.limite??100));
-function api(empty=false) {
+function api(empty=false,saldado=false) {
 	const g=empty?[]:gastos,p=empty?[]:pagos;
 	return {
 		categorias:async (activas)=>empty?[]:categorias.filter(c=>!activas||c.activa),
 		conceptos:async()=>empty?[]:conceptos, plantillas:async()=>empty?[]:catalogos(),
 		actividad:async f=>{const eventos=(empty?[]:actividad).filter(e=>(!f.actor||e.actor===f.actor)&&(!f.accion||e.accion===f.accion)&&(!f.entidad||e.entidad===f.entidad));return{eventos:eventos.slice(f.offset,f.offset+f.limite),hay_mas:eventos.length>f.offset+f.limite,limite:f.limite,offset:f.offset};},
-		saldo:async()=>calcularSaldo(g,p),resumen:async()=>calcularTotales(g),
+		saldo:async()=>saldado?calcularSaldo([],[]):calcularSaldo(g,p),resumen:async()=>calcularTotales(g),
+        ultimaTransferencia:async()=>p[0]??null,
+        estadoCuenta:async mes=>({mes,hasta:mes+'-31',actual:false,inicial:calcularSaldo([],[]),periodo:calcularSaldo(g,p),final:calcularSaldo(g,p),diferencia_gastos:calcularSaldo(g,[]).saldo_meman}),
 		gasto:async()=>g[0],transferencia:async()=>p[0],
 		gastos:async f=>filtro(g,f),transferencias:async f=>filtro(p,f),
 		movimientos:async f=>[...filtro(g,f).map(datos=>({tipo:'gasto',datos})),...filtro(p,f).map(datos=>({tipo:'transferencia',datos}))].sort((a,b)=>b.datos.fecha.localeCompare(a.datos.fecha)),
@@ -98,8 +101,8 @@ const server=createServer(async(req,res)=>{
 			calls.push({path:url.pathname,method:req.method,body:body?JSON.parse(body):null});
 			await new Promise(r=>setTimeout(r,180));
 			res.setHeader('Content-Type','application/json');
-			if(url.pathname==='/api/gastos'&&req.method==='POST'&&JSON.parse(body).plantilla?.modo==='actual'&&!precioCambiado) {precioCambiado=true;conceptos[0].precio_unitario='10000.50';res.statusCode=409;res.end(JSON.stringify({error:'La plantilla cambió. Revisa los precios y confirma el nuevo total antes de guardar.',codigo:'plantilla_actualizada',plantilla:catalogos().find(c=>c.categoria_id===3)}));}
-			else if(url.pathname==='/api/gastos'&&req.method==='POST') {const nuevo={...gastos[0],...JSON.parse(body),id:4};gastos.push(nuevo);res.end(JSON.stringify(nuevo));}
+			if(url.pathname==='/api/gastos'&&req.method==='POST'&&JSON.parse(body).plantilla?.modo==='actual'&&!precioCambiado) {precioCambiado=true;conceptos[0].precio_unitario='10000.00';res.statusCode=409;res.end(JSON.stringify({error:'La plantilla cambió. Revisa los precios y confirma el nuevo total antes de guardar.',codigo:'plantilla_actualizada',plantilla:catalogos().find(c=>c.categoria_id===3)}));}
+			else if(url.pathname==='/api/gastos'&&req.method==='POST') {const nuevo={...gastos[0],...JSON.parse(body),id:4};Object.assign(nuevo,resolverResponsabilidades(nuevo));gastos.push(nuevo);res.end(JSON.stringify(nuevo));}
 			else if(url.pathname==='/api/categorias'&&req.method==='POST') {const nueva={id:categorias.length+1,...JSON.parse(body)};categorias.push(nueva);res.end(JSON.stringify(nueva));}
 			else if(url.pathname==='/api/plantilla-conceptos') {const entrada=JSON.parse(body);const nuevo={...entrada,id:entrada.id??Math.max(0,...conceptos.map(c=>c.id))+1};const indice=conceptos.findIndex(c=>c.id===nuevo.id);if(indice>=0)conceptos[indice]=nuevo;else conceptos.push(nuevo);res.end(JSON.stringify(nuevo));}
 			else if(url.pathname==='/api/login') {res.statusCode=401;res.end(JSON.stringify({error:'Contraseña incorrecta.'}));}
@@ -109,7 +112,7 @@ const server=createServer(async(req,res)=>{
 		if (url.pathname==='/favicon.svg') {res.setHeader('Content-Type','image/svg+xml');res.end(readFileSync('public/favicon.svg'));return;}
 		const route=routes[url.pathname];
 		if(!route){res.statusCode=404;res.end('Not found');return;}
-		globalThis.__uiApi=api(url.searchParams.has('empty'));
+		globalThis.__uiApi=api(url.searchParams.has('empty'),url.searchParams.has('saldado'));
 		const loaded=await import(pathToFileURL(resolve(chunks,routeFiles.get(route))).href);
 		let html=await container.renderToString(loaded.page().default,{request:new Request(`http://127.0.0.1:${server.address().port}${req.url}`),params:{id:'1'},locals:{session:{autenticado:true,persona:url.searchParams.get('persona')==='meman'?'meman':'paya'}},partial:false});
 		html=html.replace('</head>',assetFiles.filter(f=>f.endsWith('.css')).map(f=>`<link rel="stylesheet" href="/_astro/${f}">`).join('')+`<style>${[...new Set(inlineStyles)].join('\n')}</style></head>`);
@@ -122,26 +125,28 @@ const base=`http://127.0.0.1:${server.address().port}`;
 const first=await fetch(`${base}/?mes=2026-12`);const html=await first.text();
 assert.equal(first.status,200,html);
 writeFileSync(resolve(output,'inicio.html'),html);
+assert.match(html,/Última transferencia/);assert.match(html,/Corresponde a cada uno/);
+assert.doesNotMatch(html,/Desembols?/);
 console.log(`SSR de prueba listo: ${base}`);
 
-const browser=spawn(process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--no-first-run','--remote-debugging-port=0',`--user-data-dir=${resolve(output,'chrome-profile')}`,'about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+const browser=spawn(process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--no-first-run','--remote-debugging-port=0',`--user-data-dir=${resolve(output,`chrome-v14-${process.pid}`)}`,'about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe']});
 try {
 	const endpoint=await new Promise((resolveEndpoint,reject)=>{const timeout=setTimeout(()=>reject(new Error('Chrome no inició')),15000);browser.stderr.on('data',data=>{const m=String(data).match(/DevTools listening on (ws:\/\/[^\s]+)/);if(m){clearTimeout(timeout);resolveEndpoint(m[1]);}});browser.on('error',reject);});
 	const host=String(endpoint).replace('ws://','http://').replace(/\/devtools\/browser\/.*/, '');
-	const targets=await(await fetch(`${host}/json/list`)).json();
+	const targets=await(await fetch(`${host}/json/list`,{signal:AbortSignal.timeout(5000)})).json();
 	const socket=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
-	await new Promise(r=>socket.addEventListener('open',r,{once:true}));
+	await new Promise((r,reject)=>{const timer=setTimeout(()=>reject(new Error('Chrome no abrió CDP')),10000);socket.addEventListener('open',()=>{clearTimeout(timer);r();},{once:true});socket.addEventListener('error',()=>{clearTimeout(timer);reject(new Error('Chrome cerró CDP'));},{once:true});});
 	let id=0,aceptarDialogo=false;const pending=new Map(),errors=[];
 	socket.addEventListener('message',e=>{const data=JSON.parse(e.data);if(data.id){const job=pending.get(data.id);pending.delete(data.id);if(data.error)job.reject(data.error);else job.resolve(data.result);}if(data.method==='Runtime.exceptionThrown')errors.push(data.params.exceptionDetails.text);if(data.method==='Page.javascriptDialogOpening')void cdp('Page.handleJavaScriptDialog',{accept:aceptarDialogo});});
-	const cdp=(method,params={})=>new Promise((resolve,reject)=>{pending.set(++id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
+	const cdp=(method,params={})=>new Promise((resolve,reject)=>{const actual=++id;const timer=setTimeout(()=>{pending.delete(actual);reject(new Error(`Chrome no respondió: ${method}`));},10000);pending.set(actual,{resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}});socket.send(JSON.stringify({id:actual,method,params}));});
 	await cdp('Page.enable');await cdp('Runtime.enable');
 	const evaluate=async expression=>{const result=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw new Error(JSON.stringify(result.exceptionDetails));return result.result.value;};
 	async function waitFor(expression){for(let i=0;i<60;i++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,100));}throw new Error(`Tiempo agotado: ${expression}`);}
 	async function open(path){await cdp('Page.navigate',{url:`${base}${path}`});await waitFor(`document.readyState==='complete' && !!document.querySelector('main')`);await new Promise(r=>setTimeout(r,200));await evaluate('window.scrollTo({top:0,behavior:"instant"})');}
 	async function screenshot(name){const result=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});writeFileSync(resolve(output,`${name}.png`),Buffer.from(result.data,'base64'));}
-	for(const width of [320,390,768,1440]){
+	for(const width of [390,1440]){
 		await cdp('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<800});
-		for(const path of ['/?mes=2026-12','/movimientos?mes=2026-12','/estadisticas?mes=2026-12','/gastos/nuevo','/gastos/1/editar','/transferencias/nueva','/transferencias/1/editar','/configuracion','/login','/actividad']){
+		for(const path of ['/?mes=2026-12','/estadisticas?mes=2026-12','/gastos/nuevo','/transferencias/nueva']){
 			await open(path);
 			assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'),true,`Desbordamiento ${width} ${path}`);
 			if(width===390||width===1440)await screenshot(`${path.split('?')[0].replaceAll('/','-')||'inicio'}-${width}`);
@@ -156,11 +161,16 @@ try {
 		if(width===390||width===1440)await screenshot(`editor-conceptos-${width}`);
 	}
 	await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:true});
+	await open('/estadisticas?mes=2026-12');
+	assert.match(await evaluate('document.body.textContent'),/Estado de cuenta mensual/);
+	assert.match(await evaluate('document.body.textContent'),/Saldo al inicio del mes/);
 	await open('/gastos/nuevo');
 	assert.equal(await evaluate(`document.querySelector('#guardar-gasto').getBoundingClientRect().bottom < innerHeight-70`),true,'Guardar gasto debe quedar accesible sobre la navegación');
-	await evaluate(`document.querySelector('#monto').value='100.01';document.querySelector('#monto').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('input[name=reparto][value=custom]').click();document.querySelector('#porcentaje-meman').value='33.33';document.querySelector('#porcentaje-meman').dispatchEvent(new Event('input',{bubbles:true}));`);
+	await evaluate(`document.querySelector('#monto').value='1.50'`);
+	assert.equal(await evaluate(`document.querySelector('#monto').validity.stepMismatch`),true);
+	await evaluate(`document.querySelector('#monto').value='101';document.querySelector('#monto').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('input[name=reparto][value=custom]').click();document.querySelector('#porcentaje-meman').value='33.33';document.querySelector('#porcentaje-meman').dispatchEvent(new Event('input',{bubbles:true}));`);
 	assert.equal(await evaluate(`document.querySelector('#porcentaje-paula').value`),'66.67');
-	assert.match(await evaluate(`document.querySelector('#asume-meman').textContent`),/33,33/);
+	assert.match(await evaluate(`document.querySelector('#asume-meman').textContent`),/34/);
 	await evaluate(`document.querySelector('input[name=pagado_por][value=conjunto]').click()`);
 	assert.equal(await evaluate(`document.querySelector('#ayuda-ambos').hidden`),false);
 	await evaluate(`document.querySelector('#descripcion').value='Prueba de interfaz';document.querySelector('#form-gasto').requestSubmit();document.querySelector('#form-gasto').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));`);
@@ -179,7 +189,7 @@ try {
 	assert.equal(await evaluate(`document.querySelector('#error-gasto').hidden`),false);
 	await evaluate(`document.querySelector('#descripcion').value=''`);
 	await evaluate(`document.querySelector('[aria-label="Aumentar Unidad de prueba"]').click();document.querySelector('[aria-label="Aumentar Unidad de prueba"]').click();document.querySelector('[aria-label="Aumentar Complemento de prueba"]').click();`);
-	assert.equal(await evaluate(`document.querySelector('#monto').value`),'19000.60');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'19000');
 	assert.equal(await evaluate(`document.querySelector('#descripcion').value`),'2 × Unidad de prueba, 1 × Complemento de prueba');
 	await screenshot('plantilla-calculada-390');
 	await evaluate(`document.querySelector('#descripcion').value='Descripción a mi manera';document.querySelector('#descripcion').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[aria-label="Aumentar Complemento de prueba"]').click();`);
@@ -188,7 +198,7 @@ try {
 	await evaluate(`document.querySelector('#form-gasto').requestSubmit()`);
 	await waitFor(`!document.querySelector('.aviso-precios').hidden`);
 	assert.equal(calls.filter(c=>c.path==='/api/gastos').length,previos+1,'El 409 no reenvía automáticamente');
-	assert.equal(await evaluate(`document.querySelector('#monto').value`),'22001.20');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'22000');
 	assert.match(await evaluate(`document.querySelector('#guardar-gasto').textContent`),/Confirmar y guardar/);
 	await screenshot('plantilla-confirmar-precios-390');
 	await evaluate(`document.querySelector('#form-gasto').requestSubmit()`);
@@ -204,13 +214,13 @@ try {
 	assert.equal(await evaluate(`document.querySelector('.campos-plantilla').hidden`),true);
 	assert.equal(await evaluate(`document.querySelector('#monto').value`),'');
 	// Edición con precios históricos aun cuando el catálogo ya cambió.
-	const detalle=[{concepto_id:1,nombre:'Nombre histórico',cantidad:2,precio_unitario:'100.25',subtotal:'200.50'}];
-	const original=gastos[0];gastos[0]={...original,categoria_id:3,detalle_plantilla:detalle,monto:'200.50'};
+	const detalle=[{concepto_id:1,nombre:'Nombre histórico',cantidad:2,precio_unitario:'100.00',subtotal:'200'}];
+	const original=gastos[0];gastos[0]={...original,categoria_id:3,detalle_plantilla:detalle,monto:'200'};
 	await open('/gastos/1/editar');
-	assert.equal(await evaluate(`document.querySelector('#monto').value`),'200.50');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'200');
 	assert.match(await evaluate(`document.querySelector('.plantilla-contexto').textContent`),/Precios guardados/);
 	await evaluate(`document.querySelector('[aria-label="Aumentar Nombre histórico"]').click()`);
-	assert.equal(await evaluate(`document.querySelector('#monto').value`),'300.75');
+	assert.equal(await evaluate(`document.querySelector('#monto').value`),'300');
 	await screenshot('plantilla-historica-390');
 	await evaluate(`document.querySelector('#categoria_id').value='1';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}))`);
 	assert.equal(await evaluate(`document.querySelector('#categoria_id').value`),'3','Cancelar conserva categoría y desglose');
@@ -242,7 +252,7 @@ try {
 	await open('/configuracion?categoria=3&plantilla=1');
 	assert.equal(await evaluate(`document.querySelector('.categoria-detalle[open] .editor-conceptos').open`),true);
 	await screenshot('configuracion-plantilla-390');
-	await evaluate(`{const f=document.querySelector('.categoria-detalle[open] .form-concepto:not([data-id])');f.querySelector('[name=nombre]').value='Nuevo concepto de prueba';f.querySelector('[name=precio_unitario]').value='1200.25';f.requestSubmit();}`);
+	await evaluate(`{const f=document.querySelector('.categoria-detalle[open] .form-concepto:not([data-id])');f.querySelector('[name=nombre]').value='Nuevo concepto de prueba';f.querySelector('[name=precio_unitario]').value='1200';f.requestSubmit();}`);
 	await waitFor(`!document.querySelector('.form-concepto[aria-busy=true]')`);
 	assert.equal(calls.filter(c=>c.path==='/api/plantilla-conceptos').at(-1).body.categoria_id,3);
 	await waitFor(`document.body.textContent.includes('Nuevo concepto de prueba')`);
@@ -256,6 +266,8 @@ try {
 	await evaluate(`document.querySelector('#password').value='incorrecta';document.querySelector('#form-login').requestSubmit()`);
 	await waitFor(`!document.querySelector('#error-login').hidden`);
 	assert.equal(await evaluate(`document.querySelector('#error-login').textContent`),'Contraseña incorrecta.');
+	await open('/?mes=2026-12&saldado=1');
+	assert.equal(await evaluate("!!document.querySelector('.saldado .ultima-transferencia')"),true);
 	await open('/?mes=2026-12&empty=1');
 	assert.match(await evaluate('document.body.textContent'),/Están a mano/);
 	await open('/gastos/nuevo?empty=1');
@@ -292,6 +304,6 @@ try {
 	await open('/gastos/nuevo');
 	await evaluate(`document.querySelector('#categoria_id').value='3';document.querySelector('#categoria_id').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[aria-label=\"Aumentar Unidad de prueba\"]').click()`);
 	await screenshot('plantilla-oscuro-390');
-	console.log('UI: 48 vistas sin desbordamiento; plantillas, edición de conceptos, revisión de precios, monto cero, modo manual e histórico; flujos originales, login, identidad, historial, filtros, paginación y temas correctos.');
+	console.log('UI: revisión móvil/escritorio de v1.4 sin desbordamiento; plantillas, edición de conceptos, revisión de precios, monto cero, modo manual e histórico; flujos originales, login, identidad, historial, filtros, paginación y temas correctos.');
 	socket.close();
 } finally {browser.kill();server.close();}

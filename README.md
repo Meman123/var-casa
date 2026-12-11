@@ -3,7 +3,8 @@
 Gastos compartidos de Meman y Paula (`paya` en los datos). Aplicación full-stack
 con Astro 7, TypeScript y PostgreSQL 16 mediante Cloudflare Hyperdrive y Workers
 VPC. Interfaz mobile first, con temas claro y oscuro. No requiere un
-servicio intermediario, una base adicional ni migraciones.
+servicio intermediario ni una base adicional. La versión 1.4 requiere una
+migración manual del esquema existente, incluida en `sql/`.
 
 ## Arquitectura
 
@@ -13,7 +14,7 @@ servicio intermediario, una base adicional ni migraciones.
   de conexión y consulta. Hyperdrive mantiene el pool; no hay pools globales.
 - `src/lib/services.ts`: SQL parametrizado, CRUD, filtros y consultas financieras.
   Páginas SSR y endpoints invocan estos mismos servicios, sin HTTP interno.
-- `src/lib/finance.ts`: reglas financieras con enteros `bigint` en céntimos.
+- `src/lib/finance.ts`: reglas financieras con `bigint` en pesos enteros.
 - `src/lib/validation.ts`, `errors.ts`, `http.ts`: validación y errores públicos.
 - `session.ts`, `security.ts`, `middleware.ts`: autenticación y protección de origen.
 - CSS scoped, variables globales y TypeScript vanilla; gráficos de Chart.js
@@ -25,9 +26,9 @@ La navegación principal tiene tres secciones:
 
 | Ruta | Contenido |
 | --- | --- |
-| `/` | Saldo global, transferencia, gastos y desembolsos del mes, últimos movimientos |
+| `/` | Saldo global, última transferencia reciente, gastos y responsabilidades del mes, movimientos |
 | `/movimientos` | Gastos y transferencias agrupados por fecha, filtros y paginación |
-| `/estadisticas` | Desembolsos, responsabilidades, categorías y evolución de seis meses |
+| `/estadisticas` | Estado de cuenta mensual, responsabilidades, categorías y evolución de seis meses |
 | `/configuracion` | Categorías y cierre de sesión, accesible desde el icono superior |
 
 En móvil, navegación inferior persistente y acción de nuevo gasto. En los
@@ -41,7 +42,8 @@ foco, áreas táctiles de al menos 44 px y respeto por movimiento reducido.
 
 El formulario de gasto empieza por el monto y ofrece repartos 50/50, 100%
 Meman, 100% Paula o porcentajes personalizados precisos con complemento
-automático. La vista previa reutiliza `calcularTotales` sin cambiar sus reglas.
+automático. La vista previa reutiliza `resolverResponsabilidades`; al editar
+sin cambios financieros muestra las responsabilidades persistidas.
 Fecha actual en Bogotá y 50/50 por defecto; el último pagador seleccionado se
 recuerda en `localStorage` cuando está disponible. Al elegir Ambos se explica
 el desembolso 50/50. La fecha se puede cambiar sin ocupar el flujo principal.
@@ -63,8 +65,8 @@ historial real. No se incluyen datos de demostración en la aplicación.
 Las tablas de negocio son `categorias`, `gastos`, `pagos_saldo` y, desde 1.2,
 `plantilla_conceptos`. La versión 1.1
 añade lectura e inserción en la tabla de auditoría existente `public.audit_log`.
-No hay SQL de
-creación, alteración ni migración del esquema. Las categorías se desactivan y
+La migración 1.4 se prepara en `sql/` para ejecución manual; no se ejecuta
+desde la aplicación. Las categorías se desactivan y
 sus gastos históricos se conservan. Un gasto puede mantener su categoría
 inactiva al editarse, pero no se puede asignar una inactiva a otro gasto.
 
@@ -137,9 +139,10 @@ abrir la edición del gasto y también dentro del detalle de su auditoría.
 `services.ts` consulta los precios vigentes bajo bloqueo compartido dentro de
 la transacción del gasto. Solo acepta identificadores y cantidades enteras
 entre 0 y 10.000, sin duplicados, con hasta 100 conceptos por gasto. Excluye
-ceros del detalle y exige total positivo hasta `9999999999.99` COP. Los precios,
+ceros del detalle y exige total positivo hasta `9999999999` COP. Los precios,
 subtotales y el total no se toman del cliente. Un gasto calculado sigue siendo
-un único movimiento financiero; `finance.ts` y las consultas financieras no cambian.
+un único movimiento financiero; usa las mismas responsabilidades persistidas
+y reglas de pesos enteros que un gasto manual.
 
 Cada catálogo mostrado lleva una revisión HMAC firmada en el servidor usando
 el `SESSION_SECRET` existente; no se envía ese secreto al navegador. Si cambia
@@ -292,23 +295,186 @@ Positivo: Paula debe a Meman. Negativo: Meman debe a Paula. Cero: están a mano.
 Las transferencias pueden ser parciales, liquidar o invertir el saldo. Nunca
 incrementan gastos ni cambian las responsabilidades mensuales.
 
-Todos los importes API son **strings decimales con dos decimales**. Se aceptan
-strings o números JSON con hasta dos decimales en las entradas; se recomiendan
-strings. Máximo por gasto/transferencia: `9999999999.99` COP. Los cálculos usan
-`bigint`, y los totales SQL conservan `NUMERIC`; no se convierten a floats. Solo
-los gráficos convierten importes a números para dibujarlos.
+Los importes son **pesos enteros**. API y webhook conservan strings decimales
+con `.00` por compatibilidad. Se aceptan `"1000"`, `"1000.00"` o un número JSON
+entero; se rechazan fracciones. Máximo por gasto/transferencia/precio/total de
+plantilla: `9999999999` COP. Los cálculos usan `bigint` y SQL conserva `NUMERIC`.
+Los porcentajes conservan dos decimales y complemento exacto. Solo la
+presentación de porcentajes y gráficos utiliza `Number`.
 
-Política de redondeo: **half-up por gasto a dos decimales**, calculando primero
-la responsabilidad de Meman y asignando el complemento a Paula. Si un pago
-conjunto tiene un céntimo indivisible, se asigna a Meman y el complemento a
-Paula. Así las partes siempre suman el monto original. Agrupar gastos idénticos
-en SQL y multiplicar después conserva este redondeo por operación.
+Se usa **resto mayor por gasto en pesos**: cada parte recibe su piso, y el peso
+restante corresponde al residuo mayor. Si los residuos empatan, favorece al
+pagador; para conjunto, Meman en día par y Paula en día impar. Aplica también a
+porcentajes distintos de 50/50. Desembolso conjunto deriva siempre de 50/50 con
+la misma regla, de modo que conjunto 50/50 no crea deuda por redondeo.
+
+`gastos.responsabilidad_meman` y `responsabilidad_paya` son la fuente de verdad.
+Solo el backend las resuelve al crear o cambiar monto, fecha, pagador o reparto.
+Cambiar descripción, categoría o detalle sin afectar esos campos conserva sus
+valores. No se recalculan en lecturas ni a partir de precios actuales. Las
+restricciones exigen partes no negativas, enteras y cuya suma sea el monto.
+Las consultas agrupan por las responsabilidades persistidas y fecha para
+conservar el desembolso determinista por operación.
 
 El saldo es global, incluyendo todos los gastos y transferencias, aunque se
 consulte otro mes. Los resúmenes usan exclusivamente la fecha del gasto. Los
 meses son filtros `YYYY-MM`; no se crean, abren ni cierran. Se pueden modificar
 movimientos de cualquier fecha. Fechas predeterminadas y mes actual usan
-`America/Bogota`; la presentación usa COP con céntimos.
+`America/Bogota`; la presentación usa COP sin decimales y miles colombianos.
+
+## Versión 1.4: preparación y actualización manual
+
+El gasto pertenece a un mes; la deuda pertenece a la pareja. Inicio presenta
+responsabilidades acumuladas del mes, sus porcentajes reales y una barra con
+los colores habituales. La última transferencia es global: se ordena por fecha
+efectiva e ID, excluye futuras y aparece solo en quince fechas calendario
+(hoy y los catorce días anteriores en Bogotá), incluso con saldo cero.
+
+Estadísticas calcula en una sola sentencia el estado inicial, los gastos y
+transferencias del mes y el saldo final. El saldo inicial incluye todo lo
+anterior al primer día. El final histórico incluye el último día completo;
+para el mes actual se denomina «Saldo actual» y excluye fechas posteriores a
+hoy. Los totales de gastos y transferencias siguen abarcando el mes completo,
+tal como aclara la interfaz, aunque existan registros futuros. El saldo global
+conserva su alcance de todos los registros, independiente del selector mensual.
+Los meses vacíos arrastran deuda. No hay cierres ni snapshots mensuales; editar
+o eliminar un movimiento retroactivo afecta automáticamente los períodos.
+
+### SQL entregado y condición pendiente
+
+- [`sql/v1.4-diagnostico.sql`](sql/v1.4-diagnostico.sql): consultas solo lectura,
+  bajo una instantánea repetible. Devuelve columnas/restricciones/triggers
+  reales, filas fraccionarias y cantidades afectadas de gastos, transferencias,
+  conceptos y detalles JSON, saldo global actual, propuesta y variación.
+- [`sql/v1.4-migracion.sql`](sql/v1.4-migracion.sql): transacción con bloqueo y
+  tiempos máximos; conserva los tipos NUMERIC existentes, agrega únicamente las
+  dos responsabilidades, las completa por resto mayor y activa restricciones.
+  Incluye una función inmutable de validación del dinero de snapshots JSON.
+  No reescribe detalles ni auditorías, no cambia triggers, montos o porcentajes
+  históricos, ni ejecuta nada desde la aplicación. No es reejecutable.
+
+**Pendiente del propietario:** no se consultó PostgreSQL real ni se ejecutó
+la migración. Las pruebas locales usan un cliente `pg` simulado; no sustituyen
+la revisión y prueba de SQL sobre una copia de respaldo bajo control del
+propietario. Revisar el diagnóstico de tipos, constraints y triggers antes de
+ejecutar: se asumen los nombres y columnas del repositorio y PostgreSQL 16.
+
+Si hay fracciones, la migración aborta con una excepción y debe ejecutarse
+`ROLLBACK;`. La propuesta de normalización es **half-up al peso más cercano**
+para gastos, transferencias y precios; no se aplica automáticamente. Para un
+snapshot, se propone redondear su precio histórico y multiplicar por la
+cantidad; el diagnóstico muestra el nuevo total y la variación respecto al
+gasto. Esta alternativa puede diferir de redondear directamente el total:
+resolver cada discrepancia explícitamente antes de preparar SQL de
+normalización. Los resultados cero y los detalles inválidos requieren
+decisión individual. Guardar una lista revisada por ID con valor anterior,
+valor propuesto y motivo; aprobarla manualmente. Nunca modificar movimientos
+para forzar un saldo ni reescribir el historial de auditoría.
+
+El saldo proyectado compara el algoritmo anterior (half-up en centavos,
+conjunto favorece a Meman) con el nuevo, usando montos normalizados propuestos.
+Es una estimación pendiente si hay fracciones; si todos los montos son enteros,
+es el impacto exacto del backfill. No incluye automáticamente una decisión de
+recalcular totales desde snapshots normalizados. No puede informarse una
+variación real sin los resultados del diagnóstico.
+
+### Orden operativo en pgAdmin y Cloudflare
+
+1. Guardar un backup verificable y la versión anterior del Worker. En pgAdmin,
+   abrir la base existente y ejecutar todo `sql/v1.4-diagnostico.sql`; guardar
+   los resultados. No modificar Hyperdrive, secretos ni n8n.
+2. Revisar fracciones, incompatibilidades y variación de saldo. Si existen,
+   aprobar y aplicar una normalización por ID por separado; volver a ejecutar
+   el diagnóstico. Esta tarea no incluye esa ejecución ni una aprobación tácita.
+3. Probar el archivo de migración sobre una copia restaurada del backup bajo
+   control del propietario y comprobar permisos del rol de la app sobre la
+   función de validación (EXECUTE) y los campos nuevos (SELECT/INSERT/UPDATE).
+   Con permisos a nivel de tabla no hacen falta grants de columnas.
+4. En la actualización real, suspender el acceso/escrituras a Var Casa y evitar
+   instancias antiguas concurrentes. Ejecutar **todo**
+   `sql/v1.4-migracion.sql` en pgAdmin. Si falla, `ROLLBACK;`, resolver la causa
+   y no desplegar. Las fracciones o los datos incompatibles nunca se corrigen
+   dentro de esta migración. No deshabilitar triggers de auditoría.
+5. Verificar integridad y saldo con las consultas siguientes. Desplegar el
+   build revisado mediante `npx wrangler deploy` desde este repositorio (Worker,
+   no Pages). Ejecutar `npm run build` antes solo si cambió el código desde la
+   validación final; `npm run deploy` reconstruye y también es válido. No
+   publicar código v1.4 antes de la migración ni volver a ejecutar el Worker
+   anterior después: no sabe escribir las columnas NOT NULL nuevas.
+6. Reabrir el acceso y realizar las comprobaciones manuales. Si es necesario
+   revertir, mantener acceso suspendido y restaurar de forma coordinada base y
+   Worker desde el respaldo; no eliminar columnas ni ajustar saldos a mano.
+
+```sql
+SELECT count(*) AS gastos_invalidos FROM public.gastos
+WHERE responsabilidad_meman IS NULL OR responsabilidad_paya IS NULL
+ OR responsabilidad_meman < 0 OR responsabilidad_paya < 0
+ OR responsabilidad_meman <> trunc(responsabilidad_meman)
+ OR responsabilidad_paya <> trunc(responsabilidad_paya)
+ OR responsabilidad_meman + responsabilidad_paya <> monto;
+
+WITH gastos_resueltos AS (
+ SELECT CASE pagado_por WHEN 'meman' THEN monto WHEN 'paya' THEN 0
+ ELSE floor(monto/2) + CASE WHEN mod(monto,2)=1
+ AND extract(day FROM fecha)::int%2=0 THEN 1 ELSE 0 END END
+ - responsabilidad_meman AS diferencia FROM public.gastos
+)
+SELECT coalesce(sum(diferencia),0) +
+ (SELECT coalesce(sum(CASE de_quien WHEN 'meman' THEN monto ELSE -monto END),0)
+ FROM public.pagos_saldo) AS saldo_global_meman FROM gastos_resueltos;
+-- Positivo: Paula le debe a Meman; negativo: Meman le debe a Paula.
+```
+
+### Compatibilidad y comprobaciones
+
+No cambian autenticación, sesión, permisos, categorías, contratos de plantillas,
+revisión HMAC, transacciones auditadas ni transporte de Telegram. Las
+responsabilidades aparecen como campos adicionales en snapshots de nuevos
+eventos; los eventos antiguos permanecen intactos. La UI redondea al peso la
+presentación de importes fraccionarios de auditorías antiguas, sin modificar el
+JSON guardado. El esquema y tipos superiores del webhook permanecen iguales.
+Si el workflow de n8n fija dos decimales, ajustar allí el formato es una tarea
+independiente: usar COP/es-CO con ambos límites de fracción en cero. No se ha
+modificado n8n ni su configuración.
+
+Comprobar manualmente después de migrar y desplegar:
+
+- Iniciar sesión con cada identidad; ambos ven la misma deuda y dirección.
+- Crear $100.001 al 33/67 y gastos conjuntos impares 50/50 en días par/impar;
+  revisar montos enteros y ausencia de deuda artificial.
+- Editar solo descripción y comprobar que las responsabilidades no cambian;
+  cambiar monto/fecha/reparto y comprobar que se recalculan.
+- Registrar abono, liquidación y sobrepago, revisar ambas direcciones y la
+  última transferencia reciente (también con saldo cero).
+- Cambiar de mes, revisar saldo inicial/final, mes vacío y edición retroactiva;
+  en el mes actual comprobar que el saldo ignora fechas futuras.
+- Crear/editar gasto de plantilla tras cambiar su precio vigente; confirmar
+  precios históricos, conflicto 409, evento de auditoría y Telegram.
+- Revisar Inicio y Estadísticas en móvil/escritorio y ambos temas.
+
+Archivos nuevos: `sql/v1.4-{diagnostico,migracion}.sql`,
+`src/components/EstadoCuenta.astro`, `tests/financial-v14.test.ts`.
+Modificados: `src/lib/{finance,format,validation,types,services,templates,activity,expense-template}.ts`,
+`src/components/{BalanceCard,ResumenMes,PanelMes,DistribucionCategorias,FormularioGasto,FormularioTransferencia,EditorConceptos,MovimientoFila}.astro`,
+`src/pages/estadisticas/index.astro`, pruebas financieras/servicios/plantillas/UI,
+`tests/helpers/audit-client.ts`, `README.md` y convenciones de agentes.
+Sin dependencias nuevas. La implementación queda para revisión y despliegue
+manual; no se realiza commit, push, migración ni despliegue desde esta tarea.
+
+Validación local de v1.4:
+
+- `npm test`: 112 pruebas aprobadas; incluye restos mayores, empates fuera de
+  50/50, conjuntos, rechazo de fracciones, persistencia, ediciones no
+  financieras, continuidad mensual, retroactividad, transferencias en ambos
+  sentidos, sobrepagos y ventana de quince fechas.
+- `npm run check`: 81 archivos, cero errores, advertencias y observaciones;
+  incluye comprobación de TypeScript y componentes Astro.
+- `npm run build`: build SSR de Cloudflare correcto.
+- `npm run test:ui`: revisión Chrome con datos simulados correcta en móvil y
+  escritorio, temas, formularios, HMAC/409, conceptos y actividad. Capturas en
+  `.astro/ui-review/`; logs de validación en `.astro/v14-*.log`.
+- La migración SQL no se ejecutó; su comprobación sobre los datos y esquema
+  reales permanece a cargo del propietario antes de actualizar.
 
 ## Configuración de Cloudflare
 
@@ -518,12 +684,15 @@ npm run test:ui
 `tests/ui-browser.mjs` renderiza el build real con el contenedor de Astro y
 servicios **simulados únicamente dentro de esa prueba**. No ejecuta workerd,
 no abre PostgreSQL ni utiliza credenciales. Comprueba diez vistas en anchos
-320, 390, 768 y 1440, formularios, filtros, confirmaciones, errores y estados
+390 y 1440 en las pantallas afectadas por v1.4, formularios, filtros,
+confirmaciones, errores y estados
 vacíos. Genera capturas en `.astro/ui-review/` (ignorado por Git). Usa Chrome
 en la ruta habitual de Windows; `CHROME_PATH` permite indicar otro ejecutable.
 Esta comprobación no sustituye una integración con Cloudflare y el VPS.
 
-**La versión 1.2 no se ha desplegado desde esta sesión.** La versión 1.1 ya funciona en
+El procedimiento siguiente documenta la actualización anterior, v1.2.
+**Para v1.4 seguir el orden de migración y despliegue manual indicado arriba.**
+La versión 1.1 ya funcionaba en
 `https://casa.yieldworks.com.co`. Cuando decidas actualizar, desde la raíz del
 repositorio y la cuenta Cloudflare correspondiente:
 
@@ -542,7 +711,7 @@ los bindings de la configuración generada. Configurar los secretos para el
 mismo Worker y cuenta. En PowerShell se puede usar `npm.cmd` y `npx.cmd`.
 No cambiar el dominio, Hyperdrive ni el `SESSION_SECRET` existente. Si este
 último no existiera, configurarlo con `npx wrangler secret put SESSION_SECRET`.
-No ejecutar migraciones ni reconstruir tablas. La base ya contiene
+En la actualización 1.2 no se requerían migraciones. La base ya contiene
 `plantilla_conceptos`, `gastos.detalle_plantilla` y la entidad de auditoría
 `plantilla_concepto`. No hay secretos nuevos que configurar para 1.2.
 

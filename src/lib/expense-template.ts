@@ -30,7 +30,7 @@ export function iniciarPlantillaGasto(form: HTMLFormElement) {
 		let total = '0.00';
 		try { total = calcularPlantilla(seleccion(), fuente()).monto; monto.setCustomValidity(''); }
 		catch (error) { monto.setCustomValidity(error instanceof Error ? error.message : 'Revisa las cantidades.'); }
-		monto.value = total;
+		monto.value = total.replace(/\.0+$/, '');
 		ultimaDescripcion = descripcionPlantilla(fuente().map(c => ({ nombre: c.nombre, cantidad: cantidades.get(c.concepto_id) ?? 0 })));
 		if (automatico) descripcion.value = ultimaDescripcion;
 		panel.querySelector('.total-plantilla strong')!.textContent = formatearMonto(total);

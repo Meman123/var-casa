@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calcularSaldo, calcularTotales, centavos, decimal, type GrupoGasto } from '../src/lib/finance.ts';
+import { calcularSaldo, calcularTotales, centavos, decimal, resolverResponsabilidades, type GrupoGasto } from '../src/lib/finance.ts';
 
-const gasto = (pagado_por: GrupoGasto['pagado_por'], split_meman = '50.00', monto = '100000.00'): GrupoGasto => ({ pagado_por, split_meman, monto });
+const gasto = (pagado_por: GrupoGasto['pagado_por'], split_meman = '50.00', monto = '100000.00', fecha = '2026-12-10'): GrupoGasto => { const base={pagado_por,split_meman,monto,fecha}; return {...base,...resolverResponsabilidades(base)}; };
 test('50/50 pagado por Meman: Paula debe la mitad', () => {
 	assert.equal(calcularSaldo([gasto('meman')], []).saldo_meman, '50000.00');
 });
@@ -49,26 +49,26 @@ test('gasto en enero y transferencia en febrero: saldo global y responsabilidade
 test('base sin movimientos devuelve todos los importes en cero', () => {
 	for (const valor of Object.values(calcularSaldo([], []))) assert.equal(valor, '0.00');
 });
-test('redondeo por gasto y conservación de céntimos', () => {
-	const resultado = calcularSaldo([gasto('conjunto', '50.00', '0.01')], []);
-	assert.equal(resultado.desembolso_meman, '0.01');
+test('redondeo por gasto y conservación de pesos', () => {
+	const resultado = calcularSaldo([gasto('conjunto', '50.00', '1.00')], []);
+	assert.equal(resultado.desembolso_meman, '1.00');
 	assert.equal(resultado.desembolso_paya, '0.00');
-	assert.equal(resultado.responsabilidad_meman, '0.01');
+	assert.equal(resultado.responsabilidad_meman, '1.00');
 	assert.equal(resultado.saldo_meman, '0.00');
-	const individual = calcularTotales([gasto('meman', '33.33', '0.05'), gasto('meman', '33.33', '0.05')]);
-	const agrupado = calcularTotales([{ ...gasto('meman', '33.33', '0.05'), cantidad: '2' }]);
+	const individual = calcularTotales([gasto('meman', '33.33', '5.00'), gasto('meman', '33.33', '5.00')]);
+	const agrupado = calcularTotales([{ ...gasto('meman', '33.33', '5.00'), cantidad: '2' }]);
 	assert.deepEqual(agrupado, individual);
-	assert.equal(individual.responsabilidad_meman, '0.04');
-	assert.equal(individual.responsabilidad_paya, '0.06');
+	assert.equal(individual.responsabilidad_meman, '4.00');
+	assert.equal(individual.responsabilidad_paya, '6.00');
 });
-test('sumas grandes y centavos conservan precisión sin Number', () => {
-	const resultado = calcularSaldo([{ ...gasto('meman', '50.00', '9999999999.99'), cantidad: '100000' }], []);
-	assert.equal(resultado.total_gastado, '999999999999000.00');
+test('sumas grandes en pesos conservan precisión sin Number', () => {
+	const resultado = calcularSaldo([{ ...gasto('meman', '50.00', '9999999999.00'), cantidad: '100000' }], []);
+	assert.equal(resultado.total_gastado, '999999999900000.00');
 	assert.equal(resultado.responsabilidad_meman, '500000000000000.00');
 	assert.equal(decimal(centavos('-123.01')), '-123.01');
 });
 test('sobrepago invierte el saldo y una transferencia sola nunca crea gastos', () => {
 	const resultado = calcularSaldo([gasto('meman')], [{ de_quien: 'paya', monto: '60000.00' }]);
 	assert.equal(resultado.saldo_meman, '-10000.00');
-	assert.equal(calcularSaldo([], [{ de_quien: 'meman', monto: '10.01' }]).total_gastado, '0.00');
+	assert.equal(calcularSaldo([], [{ de_quien: 'meman', monto: '10.00' }]).total_gastado, '0.00');
 });

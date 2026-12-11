@@ -1,20 +1,26 @@
 ---
 import { formatearMonto } from '../lib/format';
 import type { Totales } from '../lib/types';
-const { resumen, detalle = false } = Astro.props as { resumen: Totales; detalle?: boolean };
+import { porcentajeResponsabilidad, pesos, decimal, centavos } from '../lib/finance';
+const { resumen } = Astro.props as { resumen: Totales };
+const porcentaje = porcentajeResponsabilidad(resumen.responsabilidad_meman,resumen.total_gastado);
+const conGastos = pesos(resumen.total_gastado) > 0n;
+const porcentajePaula = conGastos ? decimal(10000n-centavos(porcentaje)) : '0.00';
+const textoPorcentaje = (p: string) => Number(p).toLocaleString('es-CO',{maximumFractionDigits:2});
 ---
 <section class="resumen-mes" aria-labelledby="titulo-resumen">
-	<p class="sobre-titulo">Este mes</p>
+	<p class="sobre-titulo">Mes seleccionado</p>
 	<h2 id="titulo-resumen">Gastos del hogar</h2>
 	<p class="total-mes numero">{formatearMonto(resumen.total_gastado)}<span>COP</span></p>
-	<p class="ayuda">Solo gastos. Las transferencias van por separado.</p>
+	<p class="ayuda">Corresponde a cada uno:</p>
 	<div class="desembolsos">
-		{[{ nombre: 'Meman', clase: 'meman', inicial: 'M', desembolso: resumen.desembolso_meman, responsabilidad: resumen.responsabilidad_meman }, { nombre: 'Paula', clase: 'paula', inicial: 'P', desembolso: resumen.desembolso_paya, responsabilidad: resumen.responsabilidad_paya }].map(p => <div class="desembolso">
-			<div class={`persona ${p.clase}`}><span class="inicial">{p.inicial}</span><div><strong>{p.nombre}</strong><span>Desembolsó</span></div></div>
-			<strong class="importe numero">{formatearMonto(p.desembolso)}</strong>
-			{detalle && <div class="responsabilidad"><span>Le correspondía</span><strong class="numero">{formatearMonto(p.responsabilidad)}</strong></div>}
+		{[{ nombre: 'Meman', clase: 'meman', inicial: 'M', responsabilidad: resumen.responsabilidad_meman }, { nombre: 'Paula', clase: 'paula', inicial: 'P', responsabilidad: resumen.responsabilidad_paya }].map(p => <div class="desembolso">
+			<div class={`persona ${p.clase}`}><span class="inicial">{p.inicial}</span><div><strong>{p.nombre}</strong><span>Le corresponde</span></div></div>
+			<strong class="importe numero">{formatearMonto(p.responsabilidad)}</strong>
+			<span class="porcentaje">{textoPorcentaje(p.clase === 'meman' ? porcentaje : porcentajePaula)}%</span>
 		</div>)}
 	</div>
+	<div class="barra-responsabilidad" aria-hidden="true">{conGastos && <><span style={{width: `${porcentaje}%`}}></span><span style={{flex: 1}}></span></>}</div>
 </section>
 <style>
 	.resumen-mes { padding: 8px 0; min-width: 0; }
@@ -29,6 +35,8 @@ const { resumen, detalle = false } = Astro.props as { resumen: Totales; detalle?
 	.inicial { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--color-meman-soft); font-size: .72rem; font-weight: 650; }
 	.paula .inicial { background: var(--color-paula-soft); }
 	.importe { display: block; font-size: clamp(.95rem,3.5vw,1.25rem); font-weight: 600; overflow-wrap: anywhere; }
-	.responsabilidad { display: grid; gap: 3px; font-size: .75rem; margin-top: 16px; color: var(--color-text-muted); }
-	.responsabilidad strong { color: var(--color-text); font-weight: 550; overflow-wrap: anywhere; }
+	.porcentaje { display: block; font-size: .75rem; margin-top: 6px; color: var(--color-text-muted); }
+	.barra-responsabilidad { display: flex; height: 5px; border-radius: 4px; overflow: hidden; margin-top: 20px; background: var(--color-border); }
+	.barra-responsabilidad span:first-child { background: var(--color-meman); }
+	.barra-responsabilidad span:last-child { background: var(--color-paula); }
 </style>

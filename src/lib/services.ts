@@ -1,19 +1,22 @@
 import type pg from 'pg';
 import { AppError } from './errors.ts';
 import { mutacionAuditada } from './audit.ts';
-import { calcularSaldo, calcularTotales, type GrupoGasto, type GrupoTransferencia } from './finance.ts';
+import { calcularSaldo, calcularTotales, resolverResponsabilidades, dinero, pesos, centavos, type GrupoGasto, type GrupoTransferencia } from './finance.ts';
+import { fechaHoy } from './format.ts';
 import { filtros, idValido, importe, mesValido, objeto, validarBaseGasto, validarCategoria, validarTransferencia } from './validation.ts';
 import { calcularPlantilla, fuenteActual, validarConcepto, validarSeleccion } from './templates.ts';
 import { revisionPlantilla } from './template-revision.ts';
 import type { AlConfirmarMovimiento } from './notifications.ts';
-import type { ConceptoPlantilla, DetallePlantilla, PlantillaCategoria } from './types.ts';
+import type { ConceptoPlantilla, DetallePlantilla, PlantillaCategoria, EstadoCuenta } from './types.ts';
 import type { Categoria, ContextoOperacion, Distribucion, EventoActividad, Filtros, FiltrosActividad, Gasto, Movimiento, PaginaActividad, Periodo, Transferencia } from './types.ts';
 
 const categoriaCampos = `id, nombre, COALESCE(icono, 'tag') AS icono, COALESCE(color, '#0f9d71') AS color, activa`;
 const gastoCampos = `g.id, g.categoria_id, c.nombre AS categoria_nombre, COALESCE(c.icono, 'tag') AS icono,
  COALESCE(c.color, '#0f9d71') AS color, g.descripcion, g.monto::text, to_char(g.fecha, 'YYYY-MM-DD') AS fecha,
- g.pagado_por, g.split_meman::text, g.split_paya::text, g.detalle_plantilla`;
+ g.pagado_por, g.split_meman::text, g.split_paya::text, g.responsabilidad_meman::text, g.responsabilidad_paya::text, g.detalle_plantilla`;
 const pagoCampos = `id, de_quien, a_quien, monto::text, to_char(fecha, 'YYYY-MM-DD') AS fecha, descripcion`;
+const grupoCampos = `monto::text,pagado_por,to_char(fecha,'YYYY-MM-DD') AS fecha,responsabilidad_meman::text,responsabilidad_paya::text,count(*)::text AS cantidad`;
+const grupoPor = `monto,pagado_por,fecha,responsabilidad_meman,responsabilidad_paya`;
 
 /** Solo los fragmentos estáticos internos forman SQL; todos los datos son parámetros. */
 function condiciones(f: Filtros, alias: 'g' | 'p') {
@@ -136,12 +139,20 @@ export class Servicios {
 					monto = calculo.monto; detalle = calculo.detalle;
 				} else throw new AppError('Modo de plantilla inválido.');
 			} else { monto = importe(payload.monto); }
-			const values: unknown[] = [b.categoria_id,b.descripcion,monto,b.fecha,b.pagado_por,b.split_meman,b.split_paya,detalle === null ? null : JSON.stringify(detalle)];
+			// El snapshot bloqueado es la fuente para detectar cambios financieros.
+			// Fecha importa porque determina el desempate de los pagos conjuntos.
+			const cambiaFinanzas = !anterior || importe(anterior.monto) !== monto || anterior.fecha !== b.fecha
+				|| anterior.pagado_por !== b.pagado_por || centavos(String(anterior.split_meman)) !== centavos(b.split_meman)
+				|| centavos(String(anterior.split_paya)) !== centavos(b.split_paya);
+			const responsabilidades = cambiaFinanzas ? resolverResponsabilidades({ ...b,monto }) : {
+				responsabilidad_meman: String(anterior!.responsabilidad_meman), responsabilidad_paya: String(anterior!.responsabilidad_paya),
+			};
+			const values: unknown[] = [b.categoria_id,b.descripcion,monto,b.fecha,b.pagado_por,b.split_meman,b.split_paya,detalle === null ? null : JSON.stringify(detalle),responsabilidades.responsabilidad_meman,responsabilidades.responsabilidad_paya];
 			if (editar) values.push(id);
 			const r = await this.db.query(editar
-				? `UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,detalle_plantilla=$8::jsonb,updated_at=NOW() WHERE id=$9
-				 AND (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla) IS DISTINCT FROM ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id`
-				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id', values);
+				? `UPDATE gastos SET categoria_id=$1,descripcion=$2,monto=$3,fecha=$4,pagado_por=$5,split_meman=$6,split_paya=$7,detalle_plantilla=$8::jsonb,responsabilidad_meman=$9,responsabilidad_paya=$10,updated_at=NOW() WHERE id=$11
+				 AND (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla,responsabilidad_meman,responsabilidad_paya) IS DISTINCT FROM ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id`
+				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla,responsabilidad_meman,responsabilidad_paya) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id', values);
 			const gasto = await this.gasto(r.rows[0]?.id ?? id);
 			return { id: gasto.id, resultado: gasto };
 		}, this.alConfirmar);
@@ -199,18 +210,37 @@ export class Servicios {
 	async resumen(mes: string) {
 		const f = filtros(new URLSearchParams({ mes: mesValido(mes) }));
 		const { where, values } = condiciones(f, 'g');
-		const r = await this.db.query<GrupoGasto>(`SELECT monto::text,pagado_por,split_meman::text,count(*)::text AS cantidad
-		 FROM gastos g ${where} GROUP BY monto,pagado_por,split_meman`, values);
+		const r = await this.db.query<GrupoGasto>(`SELECT ${grupoCampos}
+		 FROM gastos g ${where} GROUP BY ${grupoPor}`, values);
 		return { mes, ...calcularTotales(r.rows) };
 	}
 	async saldo() {
 		// Una sola sentencia = una misma instantánea de gastos y transferencias.
 		// Solo se transfieren grupos financieros, sin descripciones ni historial completo.
 		const r = await this.db.query<{ gastos: GrupoGasto[]; pagos: GrupoTransferencia[] }>(`SELECT
-		 COALESCE((SELECT json_agg(x) FROM (SELECT monto::text,pagado_por,split_meman::text,count(*)::text AS cantidad
-		 FROM gastos GROUP BY monto,pagado_por,split_meman) x), '[]'::json) AS gastos,
+		 COALESCE((SELECT json_agg(x) FROM (SELECT ${grupoCampos}
+		 FROM gastos GROUP BY ${grupoPor}) x), '[]'::json) AS gastos,
 		 COALESCE((SELECT json_agg(x) FROM (SELECT de_quien,sum(monto)::text AS monto FROM pagos_saldo GROUP BY de_quien) x), '[]'::json) AS pagos`);
 		return calcularSaldo(r.rows[0].gastos, r.rows[0].pagos);
+	}
+	async ultimaTransferencia(ahora = new Date()): Promise<Transferencia | null> {
+		// Quince fechas calendario: hoy y los catorce días anteriores; nunca futuras.
+		return (await this.db.query(`SELECT ${pagoCampos} FROM pagos_saldo
+		 WHERE fecha BETWEEN $1::date-14 AND $1::date ORDER BY fecha DESC,id DESC LIMIT 1`, [fechaHoy(ahora)])).rows[0] ?? null;
+	}
+	async estadoCuenta(mes: string, ahora = new Date()): Promise<EstadoCuenta> {
+		const f = filtros(new URLSearchParams({ mes: mesValido(mes) })), hoy = fechaHoy(ahora);
+		const actual = mes === hoy.slice(0,7), hasta = actual ? hoy : f.hasta!;
+		// Una única instantánea; categorías, paginación y mes de sesión no intervienen.
+		const r = await this.db.query<{ gastos: (GrupoGasto & { tramo: string; vigente: boolean })[]; pagos: (GrupoTransferencia & { tramo: string; vigente: boolean })[] }>(`SELECT
+		 COALESCE((SELECT json_agg(x) FROM (SELECT ${grupoCampos},CASE WHEN fecha<$1::date THEN 'inicial' ELSE 'periodo' END AS tramo,fecha<=$3::date AS vigente
+		 FROM gastos WHERE fecha<=$2::date GROUP BY ${grupoPor}) x),'[]'::json) AS gastos,
+		 COALESCE((SELECT json_agg(x) FROM (SELECT de_quien,sum(monto)::text AS monto,CASE WHEN fecha<$1::date THEN 'inicial' ELSE 'periodo' END AS tramo,fecha<=$3::date AS vigente
+		 FROM pagos_saldo WHERE fecha<=$2::date GROUP BY de_quien,CASE WHEN fecha<$1::date THEN 'inicial' ELSE 'periodo' END,fecha<=$3::date) x),'[]'::json) AS pagos`, [f.desde,f.hasta,hasta]);
+		const { gastos,pagos } = r.rows[0];
+		const inicial = calcularSaldo(gastos.filter(g => g.tramo === 'inicial'),pagos.filter(p => p.tramo === 'inicial'));
+		const periodo = calcularSaldo(gastos.filter(g => g.tramo === 'periodo'),pagos.filter(p => p.tramo === 'periodo'));
+		return { mes,hasta,actual,inicial,periodo,final: calcularSaldo(gastos.filter(g => g.vigente),pagos.filter(p => p.vigente)),diferencia_gastos: dinero(pesos(periodo.desembolso_meman)-pesos(periodo.responsabilidad_meman)) };
 	}
 	async distribucion(mes: string): Promise<Distribucion[]> {
 		const { where, values } = condiciones(filtros(new URLSearchParams({ mes: mesValido(mes) })), 'g');

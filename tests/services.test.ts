@@ -16,8 +16,8 @@ function cliente(responder: (sql: string, params: unknown[]) => unknown[]) {
 }
 test('el servicio mensual filtra por fecha; el saldo global no acepta un mes', async () => {
 	const { api, llamadas } = cliente(sql => sql.includes('AS gastos,')
-		? [{ gastos: [{ monto: '100.00', pagado_por: 'meman', split_meman: '50.00', cantidad: '1' }], pagos: [{ de_quien: 'paya', monto: '50.00' }] }]
-		: [{ monto: '100.00', pagado_por: 'meman', split_meman: '50.00', cantidad: '1' }]);
+		? [{ gastos: [{ monto: '100.00', pagado_por: 'meman', fecha:'2026-01-01', responsabilidad_meman:'50.00', responsabilidad_paya:'50.00', cantidad: '1' }], pagos: [{ de_quien: 'paya', monto: '50.00' }] }]
+		: [{ monto: '100.00', pagado_por: 'meman', fecha:'2026-01-01', responsabilidad_meman:'50.00', responsabilidad_paya:'50.00', cantidad: '1' }]);
 	const resumen = await api.resumen('2026-01');
 	assert.equal(resumen.responsabilidad_meman, '50.00');
 	assert.deepEqual(llamadas[0].params, ['2026-01-01', '2026-01-31']);
