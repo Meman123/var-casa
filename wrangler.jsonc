@@ -1,8 +1,20 @@
 {
-	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "var-casa",
-	"compatibility_date": "2026-04-15",
-	"compatibility_flags": ["nodejs_compat"],
-	"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "3a8c8adc1c8443dda0eb718c3a10306f", "remote": true }],
-	"ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "734831", "simple": { "limit": 5, "period": 60 } }]
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "var-casa",
+  "compatibility_date": "2026-04-15",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "3a8c8adc1c8443dda0eb718c3a10306f",
+      "remote": true,
+    },
+  ],
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMITER",
+      "namespace_id": "734831",
+      "simple": { "limit": 5, "period": 60 },
+    },
+  ],
 }
