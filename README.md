@@ -212,6 +212,72 @@ sobre `plantilla_conceptos` y acceso a su identity, además de los permisos
 existentes sobre gastos y auditoría. Los permisos se revisan manualmente; esta
 versión no ejecuta cambios de esquema ni permisos.
 
+## Versión 1.3: notificaciones financieras
+
+Después de confirmar una creación, modificación o eliminación de gasto o
+transferencia, se programa una única petición POST al webhook de n8n. No se
+notifican categorías, conceptos, consultas, autenticaciones ni cambios inexistentes.
+n8n se usa únicamente para la entrega a Telegram; PostgreSQL, los servicios y
+la lógica financiera siguen funcionando independientemente de ese webhook.
+
+`audit.ts` obtiene el ID BIGINT como texto, la fecha UTC y ambos snapshots
+directamente del `INSERT ... RETURNING` del evento real. Esa misma sentencia
+resuelve los nombres de categoría, incluyendo la anterior si cambió. Al eliminar
+usa el estado anterior. Los detalles históricos de plantilla se conservan.
+La petición HTTP se programa **solo después de resolver COMMIT** y fuera del
+bloque que ejecuta rollback. Una transacción fallida nunca inicia el envío.
+
+El adaptador instalado expone el contexto en `locals.cfContext`, que se transmite
+desde los endpoints a los servicios. `notifications.ts` registra el envío mediante
+`cfContext.waitUntil`, con timeout de cinco segundos y sin esperar la respuesta
+del webhook para responder al usuario. No utiliza `locals.runtime` ni añade
+tablas, colas o reintentos. Referencia: [contexto de ejecución de Astro Cloudflare](https://docs.astro.build/en/guides/integrations-guide/cloudflare/#execution-context).
+
+Los secretos `VAR_CASA_WEBHOOK_URL` y `VAR_CASA_WEBHOOK_SECRET` ya existen en el
+Worker; no hay que recrearlos ni cambiar n8n. En local son opcionales y su ejemplo
+está vacío. Se envían `Content-Type: application/json` y `X-Var-Casa-Secret` a una
+URL HTTPS, sin seguir redirecciones. Ningún secreto se incluye en el payload.
+Si faltan variables o contexto, se omite el envío y se registra una advertencia.
+Los fallos de red, timeout y HTTP se capturan sin revertir la operación ni devolver
+un error al usuario. Los logs no contienen URL, secreto, respuesta ni snapshots.
+
+El payload contiene `event_id`, `actor`, `accion`, `entidad`, `entidad_id`, `origen`,
+`datos_anteriores`, `datos_nuevos`, `contexto` y `created_at`. El actor proviene del
+evento auditado y es independiente del pagador. Las transferencias conservan
+`de_quien`, `a_quien` y sus demás campos existentes.
+
+La entrega es de mejor esfuerzo: no hay reintentos ni recuperación de eventos
+perdidos por fallos del webhook o una interrupción del Worker tras el COMMIT.
+El ID del evento permite identificarlo en el receptor, pero no se añade una
+garantía de entrega. La auditoría permanece persistida independientemente del envío.
+
+Configuración destaca **Guardar concepto** con el botón primario existente y
+una aclaración de su alcance. No cambia su lógica ni la de Guardar cambios de la categoría.
+
+Validación proporcional de 1.3, sin la batería completa ni pruebas visuales:
+
+```powershell
+node --experimental-transform-types --test tests/notifications.test.ts tests/audit.test.ts
+npm.cmd run check
+npm.cmd run build
+```
+
+Las pruebas específicas usan un cliente pg y fetch simulados, sin acceso al
+webhook ni a PostgreSQL real. La comprobación funcional en producción es manual;
+Windows sigue bloqueando workerd y no se intenta resolver esa limitación.
+No se ha desplegado desde esta sesión. Para publicar cuando se decida:
+
+```powershell
+npm.cmd run deploy
+```
+
+Archivos de 1.3: nuevo `src/lib/notifications.ts` y `tests/notifications.test.ts`;
+actualizados `src/lib/{audit,services,db,http}.ts`, `src/env.d.ts`,
+`src/components/EditorConceptos.astro`, `tests/helpers/audit-client.ts`,
+`tests/ui-browser.mjs` (adaptación del inyector de fixtures, sin ejecutar pruebas
+visuales), `.dev.vars.example` y este README. No cambia el esquema, los cálculos financieros,
+las credenciales remotas ni los workflows externos.
+
 ## Finanzas y periodos
 
 Un pagador individual desembolsa todo el gasto; `conjunto` desembolsa 50/50.

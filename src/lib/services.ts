@@ -5,6 +5,7 @@ import { calcularSaldo, calcularTotales, type GrupoGasto, type GrupoTransferenci
 import { filtros, idValido, importe, mesValido, objeto, validarBaseGasto, validarCategoria, validarTransferencia } from './validation.ts';
 import { calcularPlantilla, fuenteActual, validarConcepto, validarSeleccion } from './templates.ts';
 import { revisionPlantilla } from './template-revision.ts';
+import type { AlConfirmarMovimiento } from './notifications.ts';
 import type { ConceptoPlantilla, DetallePlantilla, PlantillaCategoria } from './types.ts';
 import type { Categoria, ContextoOperacion, Distribucion, EventoActividad, Filtros, FiltrosActividad, Gasto, Movimiento, PaginaActividad, Periodo, Transferencia } from './types.ts';
 
@@ -33,7 +34,7 @@ function condiciones(f: Filtros, alias: 'g' | 'p') {
 }
 
 export class Servicios {
-	constructor(private db: pg.Client, private contexto?: ContextoOperacion, private secretoPlantillas?: string) {}
+	constructor(private db: pg.Client, private contexto?: ContextoOperacion, private secretoPlantillas?: string, private alConfirmar?: AlConfirmarMovimiento) {}
 	async conceptos(categoria?: unknown): Promise<ConceptoPlantilla[]> {
 		const id = categoria === undefined ? undefined : idValido(categoria);
 		return (await this.db.query(`SELECT id,categoria_id,nombre,precio_unitario::text,orden,activo FROM plantilla_conceptos ${id ? 'WHERE categoria_id=$1' : ''} ORDER BY orden,id`, id ? [id] : [])).rows;
@@ -143,7 +144,7 @@ export class Servicios {
 				: 'INSERT INTO gastos (categoria_id,descripcion,monto,fecha,pagado_por,split_meman,split_paya,detalle_plantilla) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING id', values);
 			const gasto = await this.gasto(r.rows[0]?.id ?? id);
 			return { id: gasto.id, resultado: gasto };
-		});
+		}, this.alConfirmar);
 	}
 	async eliminarGasto(valor: unknown) {
 		const id = idValido(valor);
@@ -151,7 +152,7 @@ export class Servicios {
 			const r = await this.db.query('DELETE FROM gastos WHERE id=$1 RETURNING id', [id]);
 			if (!r.rows[0]) throw new AppError('Gasto no encontrado.', 404);
 			return { id, resultado: r.rows[0] as { id: number } };
-		});
+		}, this.alConfirmar);
 	}
 	async transferencia(id: unknown): Promise<Transferencia> {
 		const r = await this.db.query(`SELECT ${pagoCampos} FROM pagos_saldo WHERE id=$1`, [idValido(id)]);
@@ -175,7 +176,7 @@ export class Servicios {
 				: `INSERT INTO pagos_saldo (de_quien,a_quien,monto,fecha,descripcion) VALUES ($1,$2,$3,$4,$5) RETURNING ${pagoCampos}`, values);
 			const transferencia: Transferencia = r.rows[0] ?? await this.transferencia(id);
 			return { id: transferencia.id, resultado: transferencia };
-		});
+		}, this.alConfirmar);
 	}
 	async eliminarTransferencia(valor: unknown) {
 		const id = idValido(valor);
@@ -183,7 +184,7 @@ export class Servicios {
 			const r = await this.db.query('DELETE FROM pagos_saldo WHERE id=$1 RETURNING id', [id]);
 			if (!r.rows[0]) throw new AppError('Transferencia no encontrada.', 404);
 			return { id, resultado: r.rows[0] as { id: number } };
-		});
+		}, this.alConfirmar);
 	}
 	async actividad(f: FiltrosActividad): Promise<PaginaActividad> {
 		const partes: string[] = [], values: unknown[] = [];

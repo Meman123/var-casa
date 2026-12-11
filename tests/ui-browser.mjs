@@ -31,7 +31,7 @@ registerHooks({
 	load(url,context,next) {
 		if (/\/db_[^/]+\.mjs$/.test(url)) {
 			const original=readFileSync(new URL(url),'utf8');
-			const llamada='return conBaseDatos((db) => trabajo(new Servicios(db, contexto, env.SESSION_SECRET)));';
+			const llamada='return conBaseDatos((db) => trabajo(new Servicios(db, contexto, env.SESSION_SECRET, (evento) => programarNotificacion(evento, env, cfContext))));';
 			assert.ok(original.includes(llamada),'El build cambió; revisar el adaptador de pruebas.');
 			return {format:'module',source:original.replace(llamada,'return trabajo(globalThis.__uiApi);'),shortCircuit:true};
 		}

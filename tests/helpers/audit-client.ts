@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { Servicios } from '../../src/lib/services.ts';
 import type { ContextoOperacion, EventoActividad } from '../../src/lib/types.ts';
+import type { AlConfirmarMovimiento } from '../../src/lib/notifications.ts';
 type Fila = Record<string,unknown> & { id:number };
 type Tabla = 'categorias'|'gastos'|'pagos_saldo'|'plantilla_conceptos';
 const tablas: Tabla[]=['categorias','gastos','pagos_saldo','plantilla_conceptos'];
@@ -11,9 +12,10 @@ export class ClienteAuditoria {
 	llamadas: {sql:string;params:unknown[]}[]=[];
 	fallaAuditoria=false;
 	fallaOperacion=false;
+	fallaCommit=false;
 	private respaldo?: { filas: Record<Tabla,Fila[]>; eventos: EventoActividad[] };
 	private secuencia=0;
-	api(contexto: ContextoOperacion | undefined={actor:'paya',origen:'web'}) { return new Servicios(this as unknown as pg.Client,contexto,'firma-solo-pruebas-plantilla-32-caracteres'); }
+	api(contexto: ContextoOperacion | undefined={actor:'paya',origen:'web'}, alConfirmar?: AlConfirmarMovimiento) { return new Servicios(this as unknown as pg.Client,contexto,'firma-solo-pruebas-plantilla-32-caracteres',alConfirmar); }
 	private timestamp() { return `2026-12-10T15:00:${String(++this.secuencia).padStart(2,'0')}.123456Z`; }
 	private categoria(f: Fila) { return {...f,icono:f.icono??'tag',color:f.color??'#0f9d71'}; }
 	private gasto(f: Fila) { const c=this.filas.categorias.find(c=>c.id===f.categoria_id)!; return {...f,monto:Number(f.monto).toFixed(2),split_meman:Number(f.split_meman).toFixed(2),split_paya:Number(f.split_paya).toFixed(2),categoria_nombre:c.nombre,icono:c.icono??'tag',color:c.color??'#0f9d71'}; }
@@ -21,7 +23,7 @@ export class ClienteAuditoria {
 	async query(sql: string, params: unknown[]=[]): Promise<{rows: any[]}> {
 		this.llamadas.push({sql,params});
 		if(sql==='BEGIN'){if(this.respaldo)throw new Error('Transacción anidada');this.respaldo=structuredClone({filas:this.filas,eventos:this.eventos});return{rows:[]};}
-		if(sql==='COMMIT'){this.respaldo=undefined;return{rows:[]};}
+		if(sql==='COMMIT'){if(this.fallaCommit)throw new Error('Fallo simulado de commit');this.respaldo=undefined;return{rows:[]};}
 		if(sql==='ROLLBACK'){if(this.respaldo){this.filas=this.respaldo.filas;this.eventos=this.respaldo.eventos;this.respaldo=undefined;}return{rows:[]};}
 		if(sql.includes('to_jsonb(registro)')) {
 			if(!this.respaldo)throw new Error('Snapshot fuera de transacción');
@@ -33,6 +35,16 @@ export class ClienteAuditoria {
 			if(this.fallaAuditoria)throw new Error('Fallo simulado de auditoría');
 			if(!this.respaldo)throw new Error('Auditoría fuera de transacción');
 			this.eventos.push({id:String(this.eventos.length+1),actor:params[0],accion:params[1],entidad:params[2],entidad_id:params[3],datos_anteriores:params[4]===null?null:JSON.parse(params[4] as string),datos_nuevos:params[5]===null?null:JSON.parse(params[5] as string),origen:params[6],created_at:this.timestamp()} as EventoActividad);
+			if(sql.includes('RETURNING')) {
+				const evento=this.eventos.at(-1)!, datos=evento.datos_nuevos??evento.datos_anteriores!;
+				const contexto:Record<string,unknown>={};
+				if(evento.entidad==='gasto') {
+					contexto.categoria_nombre=this.filas.categorias.find(c=>c.id===datos.categoria_id)!.nombre;
+					if(evento.datos_anteriores&&evento.datos_nuevos&&evento.datos_anteriores.categoria_id!==evento.datos_nuevos.categoria_id) contexto.categoria_anterior_nombre=this.filas.categorias.find(c=>c.id===evento.datos_anteriores!.categoria_id)!.nombre;
+				}
+				const {id,...campos}=evento;
+				return{rows:[{...campos,event_id:id,contexto}]};
+			}
 			return{rows:[]};
 		}
 		if(sql.includes('FROM public.audit_log')) {
